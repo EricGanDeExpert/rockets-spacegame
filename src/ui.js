@@ -277,7 +277,7 @@ export class UIManager {
     const title = this.kind === 'table' ? UI.table : this.kind === 'furnace' ? UI.furnace : UI.inventory;
     const rowHTML = (from, to) => { let h = '<div class="row">'; for (let i = from; i < to; i++) h += this.slotHTML('inv', i, this.inv.slots[i]); return h + '</div>'; };
     const oldScroll = this.root.querySelector('.detail')?.scrollTop || 0, oldList = this.root.querySelector('.bklist')?.scrollTop || 0;
-    this.root.innerHTML = `<div class="panel"><h3>${title}</h3>${top}
+    this.root.innerHTML = `<div class="panel"><h3>${title}<button class="hlink" data-help="${this.kind === 'furnace' ? 'furnace' : 'craft'}">❓ 怎么用</button></h3>${top}
       <div class="rows">${rowHTML(9, 18)}${rowHTML(18, 27)}${rowHTML(27, 36)}</div><div class="sep"></div>${rowHTML(0, 9)}</div>${this.bookHTML()}
       <div id="cursor-item">${this.cursor ? `<img src="${itemIcon(this.cursor.item)}" alt=""><span class="n">${this.cursor.count > 1 ? this.cursor.count : ''}</span>` : ''}</div>`;
     const d = this.root.querySelector('.detail'), l = this.root.querySelector('.bklist');

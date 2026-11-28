@@ -17,11 +17,16 @@
   <div id="hotbar"></div>
   <div id="vitals"></div>
   <div id="quests"></div>
+  <div id="guide"></div>
+  <div id="caption"></div>
+  <button id="demo-exit" class="hidden">✕ 退出演示</button>
+  <button id="help-btn">❓ 手册 (H)</button>
   <canvas id="minimap" width="220" height="220"></canvas>
   <div id="space-hud" class="hidden"></div>
   <div id="big-msg"></div>
 </div>
 
+<div id="help" class="hidden"><div class="hbox"><button id="help-x">✕</button><nav id="help-nav"></nav><div id="help-body"></div></div></div>
 <div id="hurt"></div>
 <div id="launch" class="hidden"></div>
 <div id="death" class="screen hidden"><h2 id="death-title"></h2><p id="death-sub"></p><button id="btn-respawn" class="big"></button></div>
@@ -33,6 +38,8 @@
   <p id="subtitle"></p>
   <button id="btn-continue" class="big hidden"></button>
   <button id="btn-start" class="big"></button>
+  <button id="btn-demo" class="big demo"></button>
+  <button id="btn-help" class="big alt">📖 玩法手册</button>
   <button id="btn-quick" class="big alt"></button>
   <button id="btn-character" class="big alt">自定义角色</button>
   <ul id="controls"></ul>
@@ -53,7 +60,7 @@
   <div><button id="cr-save" class="big">保存</button><button id="cr-back" class="big alt">返回</button></div>
 </div>
 <div id="loading" class="screen hidden"><div id="loading-text"></div><div class="bar"><div id="loading-bar"></div></div></div>
-<div id="pause" class="screen hidden"><div id="pause-text"></div></div>
+<div id="pause" class="screen hidden"><div id="pause-text"></div><div class="sub">按住鼠标左键可直接开始挖 · 按 H 打开玩法手册</div></div>
 
 <script type="module" src="./src/main.js"></script>
 </body>

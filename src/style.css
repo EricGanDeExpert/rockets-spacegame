@@ -135,3 +135,39 @@ button.big.alt:hover { background: #667282; }
 .book button.auto { width: 100%; margin-top: 6px; font: inherit; padding: 7px; cursor: pointer; background: #4aa04a; color: #fff; border: 2px solid #1f4d1f; }
 .book button.auto:disabled { background: #888; border-color: #555; cursor: not-allowed; color: #ddd; }
 @media (max-width: 900px) { #screen { flex-direction: column; overflow: auto; justify-content: flex-start; padding: 8px; } .book { width: 92vw; max-height: none; } }
+
+#guide { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); text-align: center; font-size: 18px; line-height: 1.6; background: #000a; border: 2px solid #ffd34a; padding: 8px 18px; max-width: 80vw; text-shadow: 0 1px 3px #000; }
+#guide:empty { display: none; }
+#guide b { color: #ffd34a; }
+#hud.space #guide, #hud.cinema #guide { display: none; }
+
+/* ---- 自动演示 ---- */
+button.big.demo { background: #d9532f; border-color: #7a2a14; box-shadow: inset 0 -5px 0 #a63e20, inset 0 3px 0 #f08a68; font-size: 24px; }
+button.big.demo:hover { background: #ea6540; }
+#caption { position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%); text-align: center; font-size: 28px; font-weight: bold; text-shadow: 0 2px 6px #000, 0 0 18px #000; max-width: 90vw; line-height: 1.4; pointer-events: none; }
+#caption small { display: block; font-size: 17px; font-weight: normal; opacity: .85; }
+#demo-exit { position: fixed; left: 12px; bottom: 12px; z-index: 30; font: inherit; font-size: 14px; padding: 6px 12px; background: #000a; color: #fff; border: 1px solid #fff6; cursor: pointer; pointer-events: auto; }
+#hud.demo #hotbar, #hud.demo #crosshair, #hud.demo #break-wrap, #hud.demo #vitals, #hud.demo #quests, #hud.demo #guide, #hud.demo #info, #hud.demo #toast, #hud.demo #space-hud .keys { display: none; }
+
+/* ---- 玩法手册 ---- */
+#help { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; padding: 12px; }
+#help .hbox { position: relative; display: flex; width: min(980px, 100%); height: min(640px, 100%); background: #1b2236; border: 3px solid #fff3; color: #eef; }
+#help-x { position: absolute; right: 8px; top: 8px; font: inherit; font-size: 18px; background: #0006; color: #fff; border: 1px solid #fff5; padding: 2px 10px; cursor: pointer; z-index: 2; }
+#help-nav { width: 190px; flex: none; overflow-y: auto; background: #131a2b; padding: 10px 0; }
+#help-nav button { display: block; width: 100%; text-align: left; font: inherit; font-size: 16px; padding: 9px 16px; background: none; color: #bcd; border: 0; border-left: 4px solid transparent; cursor: pointer; }
+#help-nav button:hover { background: #ffffff10; }
+#help-nav button.on { color: #fff; background: #ffffff18; border-left-color: #ffd34a; }
+#help-body { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 28px 28px; font-size: 16px; line-height: 1.75; }
+#help-body h2 { margin: 0 0 10px; font-size: 26px; }
+#help-body h4 { margin: 16px 0 4px; font-size: 18px; color: #ffd34a; }
+#help-body ol, #help-body ul { margin: 6px 0; padding-left: 24px; }
+#help-body li { margin: 3px 0; }
+#help-body b { color: #fff; }
+#help-body .tip { background: #ffd34a1f; border-left: 4px solid #ffd34a; padding: 8px 12px; margin-top: 12px; }
+#help-body dt { font-weight: bold; margin-top: 12px; color: #ffd34a; }
+#help-body dd { margin: 2px 0 0; }
+#help-btn { position: absolute; right: 12px; bottom: 12px; pointer-events: auto; font: inherit; font-size: 14px; padding: 6px 12px; background: #000a; color: #fff; border: 1px solid #fff6; cursor: pointer; }
+#hud.demo #help-btn, #hud.cinema #help-btn { display: none; }
+.hlink { font: inherit; font-size: 13px; background: #3b4a6b; color: #fff; border: 2px solid #1d2740; padding: 2px 10px; cursor: pointer; margin-left: 12px; vertical-align: middle; }
+#pause .sub { font-size: 16px; opacity: .8; margin-top: 8px; }
+@media (max-width: 700px) { #help .hbox { flex-direction: column; } #help-nav { width: auto; display: flex; overflow-x: auto; flex: none; padding: 0; } #help-nav button { white-space: nowrap; width: auto; border-left: 0; border-bottom: 3px solid transparent; } #help-nav button.on { border-bottom-color: #ffd34a; } }

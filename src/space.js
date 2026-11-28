@@ -182,6 +182,10 @@ export class Space {
       if (!goal.waypoint) speed = Math.min(CRUISE, Math.max(0.8, remain * 0.12));
       if (goal.waypoint && gd < 40) speed = CRUISE;
       const want = toG.normalize().multiplyScalar(speed);
+      if (!goal.waypoint) { // 追上正在公转的目标: 叠加目标自身速度
+        const a = this.bodyPos(info.tb, this.time), b2 = this.bodyPos(info.tb, this.time + 1);
+        want.x += b2.x - a.x; want.y += b2.z - a.z;
+      }
       if (sh.fuel > 0) {
         const dv = want.clone().sub(sh.vel); const maxA = 6 * dt;
         if (dv.length() > maxA) dv.setLength(maxA);
@@ -241,7 +245,10 @@ export class Space {
     const sh = this.ship, cam = this.camera;
     const f = new THREE.Vector3(Math.cos(sh.heading), 0, Math.sin(sh.heading));
     const target = new THREE.Vector3(sh.pos.x, 0, sh.pos.y);
-    if (this.camMode === 0) cam.position.copy(target).addScaledVector(f, -15).add(new THREE.Vector3(0, 7, 0));
+    if (this.demo) {
+      const a = Math.sin(this.time * 0.25) * 1.1, g = new THREE.Vector3(Math.cos(sh.heading + a), 0, Math.sin(sh.heading + a));
+      cam.position.copy(target).addScaledVector(g, -17).add(new THREE.Vector3(0, 6 + Math.cos(this.time * 0.2) * 3, 0));
+    } else if (this.camMode === 0) cam.position.copy(target).addScaledVector(f, -15).add(new THREE.Vector3(0, 7, 0));
     else cam.position.copy(target).add(new THREE.Vector3(0, 220, 0.01));
     cam.lookAt(target);
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { T, UI, R, S, V, Q } from './zh.js';
 import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
+import { HELP } from './help.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
@@ -126,30 +127,41 @@ class Game {
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
     $('btn-start').onclick = () => this.start(false);
+    $('btn-help').onclick = () => this.openHelp('basic');
+    $('help-btn').onclick = () => this.openHelp(this.helpTopicFor());
+    $('help-x').onclick = () => this.closeHelp();
+    document.addEventListener('click', (e) => { const h = e.target.closest('[data-help]'); if (h) this.openHelp(h.dataset.help); });
+    $('btn-demo').textContent = T.demo; $('btn-demo').onclick = () => this.startDemo();
+    $('demo-exit').onclick = () => location.reload();
     $('btn-quick').textContent = T.quick; $('btn-quick').onclick = () => this.start(false, true);
     $('btn-continue').textContent = T.cont;
     if (this.hasSave()) $('btn-continue').classList.remove('hidden');
     $('btn-continue').onclick = () => this.start(true);
     addEventListener('beforeunload', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
-    $('pause').onclick = () => {
+    $('pause').addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      this.heldBtn = e.button;                       // 记住按下的键: 恢复后直接开始挖
       this.lockPointer();
       setTimeout(() => {
         if (this.mode !== 'pause' || document.pointerLockElement === this.canvas) return;
         this.noLock = true; this.mode = 'play'; $('pause').classList.add('hidden');
+        this.applyHeld();
         this.toast('无法锁定鼠标 — 用方向键 ↑↓←→ 转动视角');
       }, 350);
-    };
+    });
     $('btn-respawn').onclick = () => this.respawn();
 
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (locked) { this.mode = 'play'; $('pause').classList.add('hidden'); }
-      else if (this.mode === 'play') { this.mode = 'pause'; $('pause').classList.remove('hidden'); this.mouse.left = this.mouse.right = false; }
+      if (locked) { this.mode = 'play'; $('pause').classList.add('hidden'); this.applyHeld(); }
+      else if (this.mode === 'play' && !this.helpOpen) { this.mode = 'pause'; $('pause').classList.remove('hidden'); this.mouse.left = this.mouse.right = false; }
     });
     addEventListener('keydown', (e) => {
       if (e.repeat && e.code !== 'KeyW') { /* 忽略重复 */ }
       this.player.keys[e.code] = true;
+      if (this.helpOpen) { if (e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') { e.preventDefault(); this.closeHelp(); } return; }
+      if ((e.code === 'KeyH' || e.code === 'F1') && ['play', 'pause', 'ui', 'space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); this.openHelp(this.helpTopicFor()); return; }
       if (this.mode === 'ui') {
         if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
         return;
@@ -166,20 +178,51 @@ class Game {
     });
     addEventListener('keyup', (e) => { this.player.keys[e.code] = false; });
     addEventListener('mousemove', (e) => {
-      if (this.mode !== 'play') return;
+      if (this.mode !== 'play' || this.helpOpen) return;
       this.player.yaw -= e.movementX * 0.0024;
       this.player.pitch = Math.max(-1.55, Math.min(1.55, this.player.pitch - e.movementY * 0.0024));
     });
-    addEventListener('mousedown', (e) => { if (this.mode !== 'play') return; if (e.button === 0) this.mouse.left = true; if (e.button === 2) { this.mouse.right = true; this.placeCooldown = 0; } });
-    addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
+    addEventListener('mousedown', (e) => { if (this.mode !== 'play' || this.helpOpen) return; if (e.button === 0) this.mouse.left = true; if (e.button === 2) { this.mouse.right = true; this.placeCooldown = 0; } });
+    addEventListener('mouseup', (e) => { this.heldBtn = -1; if (e.button === 0) this.mouse.left = false; if (e.button === 2) this.mouse.right = false; });
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('wheel', (e) => { if (this.mode === 'play') this.select((this.selected + (e.deltaY > 0 ? 1 : 8)) % 9); });
+    addEventListener('wheel', (e) => { if (this.mode === 'play' && !this.helpOpen) this.select((this.selected + (e.deltaY > 0 ? 1 : 8)) % 9); });
     this.inv.onChange = () => this.renderHotbar();
     this.renderHotbar();
   }
 
   lockPointer() {
     try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 需要用户手势 */ }
+  }
+
+  // ---------- 玩法手册 ----------
+  helpTopicFor() {
+    if (!$('launch').classList.contains('hidden')) return 'launch';
+    if (this.mode === 'ui') return this.ui.kind === 'furnace' ? 'furnace' : 'craft';
+    if (this.mode === 'space') return 'space';
+    return 'basic';
+  }
+  openHelp(topic = 'basic') {
+    this.helpOpen = true; this.mouse.left = this.mouse.right = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    const t = HELP.find((h) => h.id === topic) || HELP[0];
+    $('help-nav').innerHTML = HELP.map((h) => `<button data-t="${h.id}" class="${h.id === t.id ? 'on' : ''}">${h.title}</button>`).join('');
+    $('help-nav').onclick = (e) => { const b = e.target.closest('button'); if (b) this.openHelp(b.dataset.t); };
+    $('help-body').innerHTML = `<h2>${t.title}</h2>${t.html}`;
+    $('help-body').scrollTop = 0;
+    $('help').classList.remove('hidden');
+  }
+  closeHelp() {
+    this.helpOpen = false; $('help').classList.add('hidden');
+    if (this.mode === 'play' && !this.noLock) {
+      this.mode = 'pause'; this.lockPointer();
+      setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 250);
+    }
+  }
+
+  // 恢复游戏时,如果鼠标键还按着,就继续挖/放
+  applyHeld() {
+    if (this.heldBtn === 0) this.mouse.left = true;
+    if (this.heldBtn === 2) { this.mouse.right = true; this.placeCooldown = 0; }
   }
 
   select(i) {
@@ -226,7 +269,7 @@ class Game {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
       setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
     }
-    if (quick) this.noSave = true;
+    if (quick) { this.noSave = true; this.quickGuide = true; }
     if (!cont && !quick) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
@@ -283,9 +326,10 @@ class Game {
       const ti = held && ITEMS[held.item].tool ? ITEMS[held.item] : null;
       const match = ti && ti.tool === def.tool;
       const tier = match ? ti.tier : 0;
-      const harvest = tier >= def.need;
+      const harvest = Math.max(tier, 1) >= def.need;   // 徒手相当于 1 级: 石头、煤矿等不用镐也能拿到
       const mult = match ? [1, 2, 3.5, 6][tier] : 1;
-      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8)) / mult;
+      const slow = !match && def.need >= 1 ? 1.5 : 1;  // 该用工具却徒手: 慢一些
+      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8) * slow) / mult;
       this.mining.t += dt;
       wrap.style.display = 'block'; bar.style.width = Math.min(1, this.mining.t / need) * 100 + '%';
       if (this.mining.t >= need) {
@@ -353,7 +397,7 @@ class Game {
     const ready = chk.every((c) => c[1]);
     const dests = Object.values(BODIES).filter((b) => b.planet && b.planet !== this.planetId);
     const haveFuel = this.inv.count('rocket_fuel');
-    box.innerHTML = `<div class="panel"><h3>${R.console}</h3>
+    box.innerHTML = `<div class="panel"><h3>${R.console}<button class="hlink" data-help="launch">❓ 怎么用</button></h3>
       <div class="stats"><span>${R.engines}: ${s.engines}</span><span>${R.tanks}: ${s.tanks}</span><span>${R.oxy}: ${s.oxy}</span>
         <span>${R.shields}: ${s.shields}</span><span>${R.mass}: ${s.mass}</span><span>${R.twr}: ${s.twr.toFixed(2)}</span></div>
       <div>${R.fuel}: ${this.rocketFuel.toFixed(0)} / ${s.capacity}</div>
@@ -399,8 +443,10 @@ class Game {
     document.exitPointerLock();
     this.space.enter({ rel: r.rel, fuel: r.fuel, capacity: r.capacity, oxySeconds: r.stats.oxySeconds, shields: r.stats.shields, fromBody: this.planetId });
     if (this.pendingTarget) this.space.setTarget(this.pendingTarget);
+    if (this.demo) this.demoEnterSpace();
   }
   spaceKey(e) {
+    if (this.demo) return;
     const sp = this.space, sh = sp.ship; if (!sh || !sh.alive) return;
     if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 2; }
     else if (e.code === 'KeyT') {
@@ -431,6 +477,14 @@ class Game {
     const rel = this.rocket.rel;
     this.cine.stop();
     this.placeRocket(this.world, rel);
+    if (this.demo) {
+      this.restoreSky(); this.rocketFuel = this.rocket.capacity;
+      const d = this.demo, nxt = BODIES[d.route[(d.i + 1) % d.route.length]];
+      this.mode = 'demowait'; d.t = 0; d.wait = 'next';
+      $('hud').classList.remove('cinema', 'space'); $('space-hud').classList.add('hidden');
+      this.capt(`着陆成功!${this.planet.name}`, `稍后飞往${nxt.name}`);
+      return;
+    }
     this.rocketFuel = this.rocket.fuel;
     this.stats.visited[this.planetId] = 1;
     this.checkpoint = { planet: this.planetId, rel, fuel: this.rocketFuel };
@@ -470,6 +524,7 @@ class Game {
   updateSpaceHUD() {
     const sp = this.space, sh = sp.ship; if (!sh) return;
     const info = sp.info();
+    if (this.demo) { const tb = info.tb; $('space-hud').innerHTML = `${S.speed}: ${sh.vel.length().toFixed(1)} &nbsp; ${sp.warp > 1 ? '⏩×' + sp.warp : ''}<br>` + (tb ? `${S.target}: ${tb.name} &nbsp;${S.dist}: ${Math.max(0, info.dist).toFixed(0)}` : ''); return; }
     const meter = (v, max, col) => `<span class="meter"><i style="width:${Math.max(0, Math.min(1, v / max)) * 100}%;background:${col}"></i></span>`;
     let h = `${S.speed}: ${sh.vel.length().toFixed(1)} ${sp.warp > 1 ? `&nbsp;⏩×${sp.warp}` : ''}<br>
       ${S.fuel}${meter(sh.fuel, sh.capacity, '#ff9a1f')} ${sh.fuel.toFixed(0)}<br>
@@ -478,14 +533,84 @@ class Game {
     if (info.tb) h += `${S.target}: ${info.tb.name} &nbsp;${S.dist}: ${Math.max(0, info.dist).toFixed(0)} &nbsp;${S.eta}: ${info.eta.toFixed(0)}s<br>`;
     else h += `${S.target}: ${S.none} (点击右上角地图)<br>`;
     h += `${sp.ap ? '🛰 ' + S.autopilot : S.manual}<br>`;
+    if (info.tb && !sp.ap && !sp.canLand) h += `<div class="warn" style="color:#ffd34a">按 T 自动航行去${info.tb.name} (或按住 W 手动加速)</div>`;
     if (sp.burn) h += `<div class="warn">⚠ ${S.burn}</div>`;
     if (sp.canLand) h += `<div class="warn" style="color:#7dff7d">${S.land} — ${sp.canLand.name}</div>`;
     if (sh.fuel <= 0) h += `<div class="warn">${S.noFuel} — R</div>`;
-    h += `<div class="keys">${S.keys}</div>`;
+    h += `<div class="keys">${S.keys} &nbsp; H 手册</div>`;
     $('space-hud').innerHTML = h;
   }
 
+  // ---------- 自动演示: 火箭自己飞 ----------
+  capt(main, sub = '') { $('caption').innerHTML = main ? main + (sub ? `<small>${sub}</small>` : '') : ''; }
+  async startDemo() {
+    sfx.init();
+    this.noSave = true; this.noLock = true;
+    this.demo = { route: ['moon', 'mars', 'venus', 'earth'], i: 0, t: 0, landing: false };
+    this.space.demo = true;
+    $('menu').classList.add('hidden'); $('loading').classList.remove('hidden'); $('loading-text').textContent = T.loading;
+    this.mode = 'loading';
+    this.buildQuickRocket();
+    await new Promise((r) => {
+      const step = () => {
+        this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
+        $('loading-bar').style.width = this.worldRenderer.progress * 100 + '%';
+        if (this.worldRenderer.dirty.size) requestAnimationFrame(step); else r();
+      };
+      step();
+    });
+    $('loading').classList.add('hidden'); $('hud').classList.remove('hidden'); $('hud').classList.add('demo');
+    $('demo-exit').classList.remove('hidden');
+    this.capt('火箭太空探险', '自动演示 — 不用操作,看火箭自己飞');
+    this.mode = 'demowait'; this.demo.t = -1.5; this.demo.wait = 'launch';
+  }
+  demoLaunch() {
+    const pd = this.world.pad, d = this.demo;
+    this.scan = scanRocket(this.world, pd.x, pd.y + 7, pd.z);
+    this.rocketFuel = this.scan.stats.capacity;
+    this.pendingTarget = d.route[d.i];
+    this.doLaunch();
+    this.capt(`起飞!`, `目的地:${BODIES[this.pendingTarget].name}`);
+  }
+  demoEnterSpace() {
+    const sp = this.space, d = this.demo, tb = BODIES[d.route[d.i]], sh = sp.ship;
+    sh.fuel = sh.capacity; sh.oxy = sh.oxyMax;
+    sp.setTarget(tb.id); sp.ap = true;
+    const info = sp.info();
+    sp.warp = info.dist < 150 ? 1 : info.dist < 450 ? 3 : 4;
+    d.landing = false;
+    this.capt(`飞向${tb.name}`, '自动航行中 (右上角地图显示航线)');
+  }
+  demoSpaceTick(dt) {
+    const sp = this.space, d = this.demo, sh = sp.ship; if (!sh || !sh.alive) return;
+    sh.fuel = Math.max(sh.fuel, 20); sh.oxy = Math.max(sh.oxy, 60);
+    const tb = BODIES[d.route[d.i]];
+    if (!sp.ap && sp.canLand && sp.canLand.id === tb.id && !d.landing) {
+      d.landing = true; sp.warp = 1;
+      this.capt(`到达${tb.name}`, '准备降落…');
+      setTimeout(() => { if (this.mode === 'space') { sh.vel.set(0, 0); this.tryLand(); } }, 1800);
+    }
+  }
+  demoWait(dt) {
+    const d = this.demo; d.t += dt;
+    const pd = this.world.pad, a = performance.now() / 4000;
+    this.camera.position.set(pd.x + Math.cos(a) * 20, pd.y + 7, pd.z + Math.sin(a) * 20);
+    this.camera.lookAt(pd.x, pd.y + 5, pd.z);
+    if (d.wait === 'launch' && d.t > 2.5) { d.wait = null; this.demoLaunch(); }
+    else if (d.wait === 'next' && d.t > 5) {
+      d.wait = null; d.i = (d.i + 1) % d.route.length; this.demoLaunch();
+    }
+  }
+
   // ---------- 快速试飞: 现成的火箭 ----------
+  buildQuickRocket() {
+    const w = this.world, pd = w.pad;
+    const put = (dx, dy, dz, key) => w.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]);
+    for (const dx of [-1, 0, 1]) put(dx, 1, 0, 'engine');
+    put(0, 2, 0, 'fuel_tank'); put(0, 3, 0, 'fuel_tank'); put(0, 4, 0, 'oxy_tank'); put(0, 5, 0, 'oxy_tank');
+    put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
+    put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');
+  }
   setupQuick() {
     const w = this.world, pd = w.pad;
     const put = (dx, dy, dz, key) => w.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]);
@@ -498,7 +623,7 @@ class Game {
       ['cobble', 64], ['planks', 64], ['table', 1], ['furnace', 1], ['coal', 16], ['iron_ingot', 16], ['glass', 16]];
     for (const [k, n] of give) this.inv.add(k, n);
     const p = this.player;
-    p.pos.set(pd.x + 0.5 - 6, pd.y + 1.01, pd.z + 0.5); p.yaw = -Math.PI / 2; p.pitch = 0.3; p.vel.set(0, 0, 0);
+    p.pos.set(pd.x + 0.5 - 4, pd.y + 1.01, pd.z + 0.5); p.yaw = -Math.PI / 2; p.pitch = 0.3; p.vel.set(0, 0, 0);
     this.grace = 3;
   }
 
@@ -565,6 +690,16 @@ class Game {
     if (this.health <= 0) { this.health = 0; this.showDeath(V[cause] || V.dead); }
     $('hurt').style.opacity = this.hurtFlash;
   }
+  renderGuide() {
+    const g = $('guide');
+    let t = '';
+    const hit = this.hit, onRocket = hit && ROCKET_KEYS.has(BLOCKS[hit.id].key);
+    if (this.mode === 'play') {
+      if (onRocket) t = '🚀 按 <b>L</b> 打开火箭控制台,然后点 <b>发射!</b>';
+      else if (this.quickGuide && this.stats.launched < 1) t = '<b>怎么起飞:</b><br>① 走近火箭,准星对准它 (向前走几步)<br>② 按 <b>L</b> 键打开控制台  ③ 点 <b>发射!</b>';
+    }
+    if (g.innerHTML !== t) g.innerHTML = t;
+  }
   renderVitals() {
     let h = `<span>${V.health} `;
     for (let i = 0; i < 10; i++) { const v = this.health - i * 2; h += `<span style="color:${v >= 1.5 ? '#ff4a4a' : v > 0 ? '#ff9a9a' : '#553'}">♥</span>`; }
@@ -594,8 +729,14 @@ class Game {
   // ---------- 主循环 ----------
   frame() {
     const dt = this.clock.getDelta();
+    if (this.helpOpen) {
+      const sp = this.mode === 'space';
+      this.renderer.render(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera);
+      return;
+    }
     if (this.mode === 'space') {
-      this.space.update(dt, this.player.keys);
+      if (this.demo) this.demoSpaceTick(dt);
+      this.space.update(dt, this.demo ? {} : this.player.keys);
       sfx.rocket(this.space.ship ? this.space.ship.thrust * 0.8 : 0);
       this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
       this.space.drawMap();
@@ -604,6 +745,14 @@ class Game {
       return;
     }
     this.space.updateBodies(dt);
+    if (this.mode === 'demowait') {
+      this.demoWait(dt);
+      this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
+      this.stars.position.copy(this.camera.position);
+      this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250)); this.sun.lookAt(this.camera.position);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (this.mode === 'ascent' || this.mode === 'descent') {
       this.cine.update(dt);
       sfx.rocket(this.cine.power || 0);
@@ -624,7 +773,7 @@ class Game {
       this.handleInteraction(dt);
     }
     this._vT = (this._vT || 0) + dt;
-    if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
+    if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this.renderGuide(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
     for (const f of this.furnaces.values()) f.tick(dt);
     this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
     this._saveT += dt; if (this._saveT > 30) { this._saveT = 0; this.save(); }
