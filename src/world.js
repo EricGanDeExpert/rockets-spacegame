@@ -14,7 +14,10 @@ export class World {
     this.chunks = new Array(this.nc * this.nc);
     for (let i = 0; i < this.chunks.length; i++) this.chunks[i] = new Uint8Array(CS * H * CS);
     this.heights = new Int16Array(this.sizeX * this.sizeZ);
+    this.mods = new Map();        // 玩家对世界的改动 (用于存档)
+    this.generating = true;
     this.generate();
+    this.generating = false;
   }
 
   // ---- 方块读写 ----
@@ -29,6 +32,7 @@ export class World {
     if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return false;
     const cx = x >> 4, cz = z >> 4;
     this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
+    if (!this.generating) this.mods.set((x * this.sizeZ + z) * H + y, id);
     if (this.onDirty) {
       this.onDirty(cx, cz);
       if ((x & 15) === 0) this.onDirty(cx - 1, cz);
@@ -37,6 +41,16 @@ export class World {
       if ((z & 15) === 15) this.onDirty(cx, cz + 1);
     }
     return true;
+  }
+  modsToArray() { const a = []; for (const [k, v] of this.mods) a.push(k, v); return a; }
+  applyMods(arr) {
+    this.generating = true;
+    for (let i = 0; i < arr.length; i += 2) {
+      const key = arr[i], y = key % H, t = (key - y) / H, z = t % this.sizeZ, x = (t - z) / this.sizeZ;
+      this.set(x, y, z, arr[i + 1]);
+    }
+    this.generating = false;
+    for (let i = 0; i < arr.length; i += 2) this.mods.set(arr[i], arr[i + 1]);
   }
   surfaceY(x, z) {
     for (let y = H - 1; y >= 0; y--) { const b = BLOCKS[this.get(x, y, z)]; if (b.solid) return y; }

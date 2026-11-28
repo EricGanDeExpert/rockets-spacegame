@@ -2,7 +2,8 @@
 export const T = {
   title: '火箭太空探险',
   subtitle: '从地球出发,探索太阳系',
-  start: '开始游戏',
+  start: '新游戏',
+  cont: '继续游戏',
   loading: '正在生成世界…',
   resume: '点击屏幕继续游戏',
   controls: [
@@ -16,11 +17,13 @@ export const T = {
     'Q — 任务列表',
     '右键点击工作台 / 熔炉 / 驾驶舱 — 使用',
     'F5 — 切换视角',
+    'M — 静音',
     'Esc — 暂停',
   ],
   planets: { earth: '地球', moon: '月球', mars: '火星', venus: '金星' },
   hint: {
-    start: '先收集木头,做一个工作台,再造你的火箭!',
+    start: '先收集木头,做一个工作台,再造你的火箭!(按 Q 查看任务)',
+    cont: '欢迎回来!',
   },
 };
 

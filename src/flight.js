@@ -40,6 +40,7 @@ export class Cinematic {
       this.alt += this.vy * dt; power = this.alt > 4 ? 0.9 : 0.4;
       if (this.alt <= 0) this.alt = 0;
     }
+    this.power = power;
     this.group.position.set(pad.x + (Math.random() - 0.5) * shake, pad.y + this.alt, pad.z + (Math.random() - 0.5) * shake);
     setFlames(this.group, power, this.t);
     // 天空渐变: 高度越高越黑

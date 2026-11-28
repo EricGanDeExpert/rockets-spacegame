@@ -1,6 +1,7 @@
 import { ITEMS, itemIcon, itemName, maxStack } from './items.js';
 import { matchRecipe, SMELT, SMELT_TIME } from './recipes.js';
 import { UI } from './zh.js';
+import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const clone = (s) => (s ? { ...s } : null);
@@ -112,6 +113,7 @@ export class UIManager {
     if (!this.out) return;
     const c = this.cursor;
     if (c && (c.item !== this.out.item || c.count + this.out.count > maxStack(c.item) || maxStack(c.item) === 1)) return;
+    sfx.craft();
     this.game.stats.crafted[this.out.item] = (this.game.stats.crafted[this.out.item] || 0) + this.out.count;
     if (c) c.count += this.out.count; else this.cursor = { ...this.out };
     for (let i = 0; i < this.grid.length; i++) if (this.grid[i] && --this.grid[i].count <= 0) this.grid[i] = null;

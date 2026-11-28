@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { T, UI, R, S, V, Q } from './zh.js';
 import { QUESTS } from './quests.js';
+import { sfx } from './audio.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
@@ -27,7 +28,7 @@ class Game {
     this.furnaces = new Map();
     this.ui = new UIManager(this);
     this._uiT = 0; this._hudT = 0; this._mapT = 0;
-    this.worlds = {};
+    this.worlds = {}; this.pendingMods = {}; this._saveT = 0;
     this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0 };
     this.health = 20; this.o2 = 100; this.lastHurt = 99; this.hurtFlash = 0; this.grace = 0; this.showQuests = true;
     this.god = new URLSearchParams(location.search).has('god');
@@ -84,7 +85,12 @@ class Game {
     const planet = PLANETS[id];
     this.planetId = id; this.planet = planet;
     if (this.worldRenderer) this.worldRenderer.dispose();
-    if (!this.worlds[id]) { this.worlds[id] = new World(planet); this.ensurePad(this.worlds[id]); }
+    if (!this.worlds[id]) {
+      const w = new World(planet);
+      w.generating = true; this.ensurePad(w); w.generating = false;
+      if (this.pendingMods[id]) { w.applyMods(this.pendingMods[id]); delete this.pendingMods[id]; }
+      this.worlds[id] = w;
+    }
     this.world = this.worlds[id];
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
@@ -119,7 +125,12 @@ class Game {
     $('btn-start').textContent = T.start;
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
-    $('btn-start').onclick = () => this.start();
+    $('btn-start').onclick = () => this.start(false);
+    $('btn-continue').textContent = T.cont;
+    if (this.hasSave()) $('btn-continue').classList.remove('hidden');
+    $('btn-continue').onclick = () => this.start(true);
+    addEventListener('beforeunload', () => this.save());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     $('pause').onclick = () => this.lockPointer();
     $('btn-respawn').onclick = () => this.respawn();
 
@@ -138,6 +149,7 @@ class Game {
       if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
+      if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
       if (e.code === 'KeyQ') { this.showQuests = !this.showQuests; this.renderQuests(); }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
       if (e.code === 'F5') { e.preventDefault(); this.third = (this.third + 1) % 3; }
@@ -173,7 +185,7 @@ class Game {
   }
   closeUI() {
     this.ui.hide(); this.renderHotbar();
-    $('launch').classList.add('hidden'); this.scan = null;
+    $('launch').classList.add('hidden'); this.scan = null; this.save();
     this.mode = 'pause';
     this.lockPointer();
     setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
@@ -197,7 +209,11 @@ class Game {
     clearTimeout(this._tt); this._tt = setTimeout(() => (t.style.opacity = 0), 1600);
   }
 
-  async start() {
+  async start(cont = false) {
+    sfx.init();
+    if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
+    else if (this.hasSave() && !confirm('开始新游戏会覆盖旧存档,确定吗?')) return;
+    if (!cont) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
     $('loading-text').textContent = T.loading;
@@ -212,11 +228,11 @@ class Game {
     });
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
-    if (new URLSearchParams(location.search).has('creative')) {
+    if (!cont && new URLSearchParams(location.search).has('creative')) {
       for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
-    this.toast(T.hint.start);
+    this.toast(cont ? T.hint.cont : T.hint.start);
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
     this.lockPointer();
@@ -269,7 +285,7 @@ class Game {
         if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
         else if (!harvest) this.toast(UI.needTool);
         if (match) this.inv.damage(this.selected, 1);
-        this.mining = null;
+        this.mining = null; sfx.break();
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
 
@@ -297,7 +313,7 @@ class Game {
         if ((target.key === 'air' || target.liquid) && !p.intersectsBlock(x, y, z)) {
           if (target.key === 'lava') this.stats.placedLava++;
           this.world.set(x, y, z, ITEMS[slot.item].block);
-          this.inv.takeFrom(this.selected, 1);
+          this.inv.takeFrom(this.selected, 1); sfx.place();
         }
       }
     }
@@ -348,11 +364,11 @@ class Game {
   doLaunch() {
     const { blocks, stats } = this.scan, pad = this.world.pad;
     const rel = toRelative(blocks, pad);
-    this.stats.launched++; this.stats.launchedFrom[this.planetId] = true;
+    sfx.beep(); this.stats.launched++; this.stats.launchedFrom[this.planetId] = true;
     this.checkpoint = { planet: this.planetId, rel, fuel: this.rocketFuel };
     this.rocket = { rel, capacity: stats.capacity, stats, fuel: this.rocketFuel - ascentCost(this.planet) };
     for (const b of blocks) this.world.set(b.x, b.y, b.z, B.air);
-    $('launch').classList.add('hidden'); this.scan = null;
+    $('launch').classList.add('hidden'); this.scan = null; this.save();
     this.mode = 'ascent'; this.model.root.visible = false;
     $('hud').classList.add('cinema');
     this.cine.start('ascent', rel, pad);
@@ -453,6 +469,36 @@ class Game {
     $('space-hud').innerHTML = h;
   }
 
+  // ---------- 存档 ----------
+  hasSave() { try { return !!localStorage.getItem('rockets_save_v1'); } catch (e) { return false; } }
+  save() {
+    if (!['play', 'pause', 'ui'].includes(this.mode) || !this.player) return;
+    try {
+      const worlds = { ...this.pendingMods };
+      for (const [id, w] of Object.entries(this.worlds)) worlds[id] = w.modsToArray();
+      const f = [...this.furnaces.entries()].map(([k, v]) => [k, { inp: v.inp, fuel: v.fuel, out: v.out, burn: v.burn, burnMax: v.burnMax, prog: v.prog }]);
+      const p = this.player;
+      localStorage.setItem('rockets_save_v1', JSON.stringify({
+        v: 1, planet: this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
+        inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: this.rocketFuel, checkpoint: this.checkpoint,
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, health: this.health,
+      }));
+    } catch (e) { /* 存储空间不足时忽略 */ }
+  }
+  applySave(d) {
+    this.pendingMods = d.worlds || {};
+    this.worlds = {}; // 丢弃已生成的世界,按存档重新生成
+    this.inv.load(d.inv || []); this.selected = d.selected || 0;
+    this.stats = { ...this.stats, ...(d.stats || {}) };
+    this.rocketFuel = d.rocketFuel || 0; this.checkpoint = d.checkpoint || null; this.pendingTarget = d.pendingTarget || null;
+    this.furnaces = new Map();
+    for (const [k, v] of d.furnaces || []) { const f = new Furnace(); Object.assign(f, v); this.furnaces.set(k, f); }
+    this.loadPlanet(d.planet || 'earth');
+    if (d.pos) { this.player.pos.set(...d.pos); this.player.yaw = d.yaw || 0; this.player.pitch = d.pitch || 0; }
+    this.health = Math.max(4, d.health || 20); this.grace = 3;
+    this.renderHotbar();
+  }
+
   // ---------- 生命值与环境危险 ----------
   updateVitals(dt) {
     const p = this.player, pl = this.planet, inv = this.inv;
@@ -480,7 +526,7 @@ class Game {
     // 摔伤
     if (p.landSpeed) { const v = -p.landSpeed; p.landSpeed = 0; if (!p.inWater && !p.inLava && v > 13 && !p.fly) hurt((v - 13) * 0.9, 'deadFall'); }
     if (this.god || this.grace > 0) dmg = 0;
-    if (dmg > 0) { this.health -= dmg; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + dmg * 0.25 + 0.05); }
+    if (dmg > 0) { if (this.lastHurt > 0.5) sfx.hurt(); this.health -= dmg; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + dmg * 0.25 + 0.05); }
     else if (this.lastHurt > 6 && this.health < 20) this.health = Math.min(20, this.health + dt * 0.5);
     if (this.health <= 0) { this.health = 0; this.showDeath(V[cause] || V.dead); }
     $('hurt').style.opacity = this.hurtFlash;
@@ -516,6 +562,7 @@ class Game {
     const dt = this.clock.getDelta();
     if (this.mode === 'space') {
       this.space.update(dt, this.player.keys);
+      sfx.rocket(this.space.ship ? this.space.ship.thrust * 0.8 : 0);
       this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
       this.space.drawMap();
       this.stars.position.copy(this.camera.position);
@@ -525,6 +572,7 @@ class Game {
     this.space.updateBodies(dt);
     if (this.mode === 'ascent' || this.mode === 'descent') {
       this.cine.update(dt);
+      sfx.rocket(this.cine.power || 0);
       this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
       this.stars.position.copy(this.camera.position);
       this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250)); this.sun.lookAt(this.camera.position);
@@ -540,6 +588,8 @@ class Game {
     if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
     for (const f of this.furnaces.values()) f.tick(dt);
     this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
+    this._saveT += dt; if (this._saveT > 30) { this._saveT = 0; this.save(); }
+    sfx.rocket(0);
     this._mapT += dt; if (this._mapT > 0.25 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
