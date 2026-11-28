@@ -1,0 +1,217 @@
+import * as THREE from 'three';
+import { mulberry32 } from './noise.js';
+
+// ---------- 方块定义 ----------
+// tiles: [顶面, 侧面, 底面]
+const DEFS = [
+  { key: 'air', name: '空气', opaque: false, solid: false },
+  { key: 'grass', name: '草方块', tiles: ['grass_top', 'grass_side', 'dirt'], hardness: 0.6, drop: 'dirt' },
+  { key: 'dirt', name: '泥土', tiles: ['dirt'], hardness: 0.5 },
+  { key: 'stone', name: '石头', tiles: ['stone'], hardness: 1.5, drop: 'cobble' },
+  { key: 'cobble', name: '圆石', tiles: ['cobble'], hardness: 1.5 },
+  { key: 'sand', name: '沙子', tiles: ['sand'], hardness: 0.5 },
+  { key: 'log', name: '原木', tiles: ['log_top', 'log_side', 'log_top'], hardness: 1.2 },
+  { key: 'leaves', name: '树叶', tiles: ['leaves'], hardness: 0.2, opaque: false, drop: null },
+  { key: 'planks', name: '木板', tiles: ['planks'], hardness: 1.0 },
+  { key: 'table', name: '工作台', tiles: ['table_top', 'table_side', 'planks'], hardness: 1.2 },
+  { key: 'furnace', name: '熔炉', tiles: ['furnace_top', 'furnace_front', 'furnace_top'], hardness: 1.5 },
+  { key: 'coal_ore', name: '煤矿石', tiles: ['coal_ore'], hardness: 2.0, drop: 'coal' },
+  { key: 'iron_ore', name: '铁矿石', tiles: ['iron_ore'], hardness: 2.5 },
+  { key: 'copper_ore', name: '铜矿石', tiles: ['copper_ore'], hardness: 2.2 },
+  { key: 'bedrock', name: '基岩', tiles: ['bedrock'], hardness: Infinity },
+  { key: 'water', name: '水', tiles: ['water'], opaque: false, solid: false, liquid: true, hardness: Infinity },
+  { key: 'glass', name: '玻璃', tiles: ['glass'], hardness: 0.4, opaque: false, drop: null },
+  { key: 'metal', name: '金属块', tiles: ['metal'], hardness: 3.0 },
+  // 火星
+  { key: 'mars_sand', name: '红沙', tiles: ['mars_sand'], hardness: 0.5 },
+  { key: 'mars_rock', name: '火星岩', tiles: ['mars_rock'], hardness: 1.8 },
+  { key: 'ice', name: '冰', tiles: ['ice'], hardness: 0.6 },
+  // 金星
+  { key: 'venus_rock', name: '金星岩', tiles: ['venus_rock'], hardness: 2.0 },
+  { key: 'basalt', name: '玄武岩', tiles: ['basalt'], hardness: 2.5 },
+  { key: 'sulfur', name: '硫磺块', tiles: ['sulfur'], hardness: 1.0 },
+  { key: 'lava', name: '岩浆', tiles: ['lava'], opaque: false, solid: false, liquid: true, hardness: Infinity },
+  // 月球
+  { key: 'moon_dust', name: '月尘', tiles: ['moon_dust'], hardness: 0.5 },
+  { key: 'moon_rock', name: '月岩', tiles: ['moon_rock'], hardness: 1.6 },
+  // 发射台与火箭
+  { key: 'pad', name: '发射台', tiles: ['pad'], hardness: 2.0 },
+];
+
+export const BLOCKS = DEFS.map((d, i) => ({
+  opaque: true, solid: true, liquid: false, hardness: 1, drop: undefined, ...d, id: i,
+}));
+export const B = {};
+BLOCKS.forEach((b) => { B[b.key] = b.id; if (b.drop === undefined) b.drop = b.key; });
+export const BY_KEY = Object.fromEntries(BLOCKS.map((b) => [b.key, b]));
+
+// ---------- 像素纹理 ----------
+const TS = 16;
+const tileKeys = [...new Set(BLOCKS.flatMap((b) => b.tiles || []))];
+export const TILE_INDEX = Object.fromEntries(tileKeys.map((k, i) => [k, i]));
+const COLS = 8;
+const ROWS = Math.ceil(tileKeys.length / COLS);
+
+const rgb = (r, g, b) => `rgb(${r | 0},${g | 0},${b | 0})`;
+function shade(c, f) { return [c[0] * f, c[1] * f, c[2] * f]; }
+
+// 画一个带噪点的底色
+function fillNoise(ctx, base, amt, rnd) {
+  for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+    const f = 1 + (rnd() - 0.5) * amt;
+    ctx.fillStyle = rgb(...shade(base, f));
+    ctx.fillRect(x, y, 1, 1);
+  }
+}
+function specks(ctx, color, n, rnd, size = 2) {
+  for (let i = 0; i < n; i++) {
+    const x = Math.floor(rnd() * (TS - 1)), y = Math.floor(rnd() * (TS - 1));
+    ctx.fillStyle = rgb(...color);
+    ctx.fillRect(x, y, size, size > 1 && rnd() > 0.5 ? 1 : size);
+  }
+}
+
+const PAINT = {
+  dirt: (c, r) => { fillNoise(c, [134, 96, 67], 0.28, r); specks(c, [100, 70, 48], 8, r, 1); },
+  grass_top: (c, r) => { fillNoise(c, [95, 159, 53], 0.3, r); specks(c, [120, 190, 70], 10, r, 1); },
+  grass_side: (c, r) => {
+    PAINT.dirt(c, r);
+    for (let x = 0; x < TS; x++) {
+      const h = 3 + (r() > 0.6 ? 2 : 0);
+      for (let y = 0; y < h; y++) { c.fillStyle = rgb(...shade([95, 159, 53], 1 + (r() - 0.5) * 0.3)); c.fillRect(x, y, 1, 1); }
+    }
+  },
+  stone: (c, r) => { fillNoise(c, [125, 125, 125], 0.22, r); specks(c, [100, 100, 100], 10, r); },
+  cobble: (c, r) => {
+    fillNoise(c, [115, 115, 115], 0.3, r);
+    c.fillStyle = 'rgba(40,40,40,0.55)';
+    for (const [x, y, w, h] of [[0, 5, 16, 1], [0, 11, 16, 1], [5, 0, 1, 5], [11, 5, 1, 6], [4, 11, 1, 5], [12, 11, 1, 5], [9, 0, 1, 5]]) c.fillRect(x, y, w, h);
+  },
+  sand: (c, r) => { fillNoise(c, [219, 207, 142], 0.16, r); specks(c, [200, 188, 120], 8, r, 1); },
+  log_side: (c, r) => {
+    for (let x = 0; x < TS; x++) {
+      const f = 0.82 + ((x * 7) % 5) * 0.06 + (r() - 0.5) * 0.08;
+      for (let y = 0; y < TS; y++) { c.fillStyle = rgb(...shade([102, 81, 50], f)); c.fillRect(x, y, 1, 1); }
+    }
+  },
+  log_top: (c, r) => {
+    fillNoise(c, [168, 134, 82], 0.12, r);
+    c.strokeStyle = 'rgba(95,70,35,0.8)'; c.lineWidth = 1;
+    for (const rad of [2.5, 5.5]) { c.beginPath(); c.arc(8, 8, rad, 0, 7); c.stroke(); }
+    c.fillStyle = rgb(102, 81, 50); c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16);
+  },
+  leaves: (c, r) => { fillNoise(c, [58, 124, 40], 0.5, r); specks(c, [30, 90, 25], 22, r, 2); },
+  planks: (c, r) => {
+    fillNoise(c, [168, 133, 79], 0.14, r);
+    c.fillStyle = 'rgba(70,50,25,0.6)';
+    for (const y of [3, 7, 11, 15]) c.fillRect(0, y, 16, 1);
+    for (const [x, y] of [[4, 0], [11, 4], [6, 8], [13, 12]]) c.fillRect(x, y, 1, 3);
+  },
+  table_top: (c, r) => {
+    PAINT.planks(c, r);
+    c.fillStyle = 'rgba(30,20,10,0.7)';
+    for (const p of [4, 8, 12]) { c.fillRect(p, 2, 1, 12); c.fillRect(2, p, 12, 1); }
+  },
+  table_side: (c, r) => {
+    PAINT.planks(c, r);
+    c.fillStyle = rgb(120, 82, 40); c.fillRect(0, 0, 16, 4);
+    c.fillStyle = rgb(70,70,70); c.fillRect(3, 6, 4, 2); c.fillRect(9, 5, 3, 5);
+  },
+  furnace_top: (c, r) => { fillNoise(c, [110, 110, 110], 0.2, r); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); },
+  furnace_front: (c, r) => {
+    PAINT.furnace_top(c, r);
+    c.fillStyle = rgb(30, 30, 30); c.fillRect(3, 6, 10, 7);
+    c.fillStyle = rgb(230, 120, 30); c.fillRect(4, 10, 8, 2);
+    c.fillStyle = rgb(255, 200, 60); c.fillRect(6, 11, 4, 1);
+  },
+  coal_ore: (c, r) => { PAINT.stone(c, r); specks(c, [30, 30, 30], 9, r, 2); },
+  iron_ore: (c, r) => { PAINT.stone(c, r); specks(c, [212, 168, 134], 9, r, 2); },
+  copper_ore: (c, r) => { PAINT.stone(c, r); specks(c, [200, 110, 60], 9, r, 2); specks(c, [90, 190, 150], 3, r, 1); },
+  bedrock: (c, r) => { fillNoise(c, [55, 55, 55], 0.7, r); },
+  water: (c, r) => { fillNoise(c, [50, 100, 220], 0.15, r); },
+  glass: (c, r) => {
+    c.clearRect(0, 0, 16, 16);
+    c.fillStyle = 'rgba(190,225,255,0.25)'; c.fillRect(0, 0, 16, 16);
+    c.fillStyle = 'rgba(220,240,255,0.9)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16);
+    c.fillRect(3, 3, 3, 1); c.fillRect(3, 3, 1, 3);
+  },
+  metal: (c, r) => {
+    fillNoise(c, [190, 195, 205], 0.1, r);
+    c.fillStyle = 'rgba(60,65,80,0.7)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16);
+    for (const [x, y] of [[2, 2], [13, 2], [2, 13], [13, 13]]) c.fillRect(x, y, 1, 1);
+  },
+  mars_sand: (c, r) => { fillNoise(c, [181, 90, 52], 0.25, r); specks(c, [150, 70, 40], 10, r, 1); },
+  mars_rock: (c, r) => { fillNoise(c, [140, 72, 50], 0.3, r); specks(c, [100, 50, 35], 12, r); },
+  ice: (c, r) => { fillNoise(c, [170, 215, 245], 0.12, r); specks(c, [235, 248, 255], 8, r, 1); },
+  venus_rock: (c, r) => { fillNoise(c, [196, 156, 70], 0.3, r); specks(c, [150, 110, 45], 12, r); },
+  basalt: (c, r) => { fillNoise(c, [58, 54, 62], 0.35, r); specks(c, [30, 28, 34], 10, r); },
+  sulfur: (c, r) => { fillNoise(c, [225, 215, 60], 0.25, r); specks(c, [190, 175, 30], 10, r, 1); },
+  lava: (c, r) => { fillNoise(c, [235, 100, 20], 0.5, r); specks(c, [255, 210, 70], 14, r, 2); },
+  moon_dust: (c, r) => { fillNoise(c, [168, 168, 165], 0.2, r); specks(c, [140, 140, 138], 10, r, 1); },
+  moon_rock: (c, r) => { fillNoise(c, [118, 118, 120], 0.3, r); specks(c, [90, 90, 92], 12, r); },
+  pad: (c, r) => {
+    fillNoise(c, [80, 85, 95], 0.1, r);
+    c.fillStyle = rgb(240, 200, 40);
+    for (let i = -16; i < 16; i += 8) for (let k = 0; k < 16; k++) { const x = i + k; if (x >= 0 && x < 16 && k < 4) c.fillRect(x, k, 2, 1); }
+    c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1);
+  },
+};
+
+let atlas = null;
+export function getAtlas() {
+  if (atlas) return atlas;
+  const canvas = document.createElement('canvas');
+  canvas.width = COLS * TS; canvas.height = ROWS * TS;
+  const ctx = canvas.getContext('2d');
+  tileKeys.forEach((key, i) => {
+    const tile = document.createElement('canvas'); tile.width = tile.height = TS;
+    const tc = tile.getContext('2d');
+    const rnd = mulberry32(1234 + i * 77);
+    (PAINT[key] || PAINT.stone)(tc, rnd);
+    ctx.drawImage(tile, (i % COLS) * TS, Math.floor(i / COLS) * TS);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  atlas = { canvas, tex };
+  return atlas;
+}
+
+// UV 矩形: [u0, v0, u1, v1]
+export function tileUV(key) {
+  const i = TILE_INDEX[key];
+  const col = i % COLS, row = Math.floor(i / COLS);
+  const e = 0.0005;
+  return [col / COLS + e, 1 - (row + 1) / ROWS + e, (col + 1) / COLS - e, 1 - row / ROWS - e];
+}
+
+// 给界面用的图标 (data URL)
+const iconCache = {};
+export function blockIcon(key) {
+  if (iconCache[key]) return iconCache[key];
+  const b = BY_KEY[key];
+  const { canvas } = getAtlas();
+  const out = document.createElement('canvas'); out.width = out.height = 32;
+  const o = out.getContext('2d'); o.imageSmoothingEnabled = false;
+  const tile = (name) => {
+    const i = TILE_INDEX[name]; return [(i % COLS) * TS, Math.floor(i / COLS) * TS];
+  };
+  const [top, side] = [b.tiles[0], b.tiles[1] || b.tiles[0]];
+  // 简易等距立方体
+  const draw = (name, a, bb, c, d, e, f, dim) => {
+    const [sx, sy] = tile(name);
+    o.save(); o.setTransform(a, bb, c, d, e, f);
+    o.drawImage(canvas, sx, sy, TS, TS, 0, 0, 1, 1);
+    if (dim) { o.fillStyle = `rgba(0,0,0,${dim})`; o.fillRect(0, 0, 1, 1); }
+    o.restore();
+  };
+  // 顶面
+  draw(top, 8, 4, -8, 4, 16, 1, 0);
+  // 左面
+  draw(side, 8, 4, 0, 12, 8, 5, 0.18);
+  // 右面
+  draw(side, 8, -4, 0, 12, 16, 9, 0.32);
+  iconCache[key] = out.toDataURL();
+  return iconCache[key];
+}

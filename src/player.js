@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { BLOCKS } from './blocks.js';
+
+const W = 0.6, HEIGHT = 1.8, EYE = 1.62;
+const G0 = 24; // 地球重力 (方块/秒²),为手感略大于真实值
+
+export class Player {
+  constructor(world, camera) {
+    this.world = world; this.camera = camera;
+    this.pos = new THREE.Vector3(); this.vel = new THREE.Vector3();
+    this.yaw = 0; this.pitch = 0;
+    this.onGround = false; this.inWater = false; this.inLava = false;
+    this.keys = {};
+    this.fly = false;
+    this.setWorld(world);
+  }
+  setWorld(world) {
+    this.world = world;
+    const s = world.spawn;
+    this.pos.set(s.x, world.surfaceY(Math.floor(s.x), Math.floor(s.z)) + 1.01, s.z);
+    this.vel.set(0, 0, 0);
+  }
+  get eye() { return new THREE.Vector3(this.pos.x, this.pos.y + EYE, this.pos.z); }
+
+  solidAt(x, y, z) { return BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))].solid; }
+  collides(px, py, pz) {
+    const r = W / 2;
+    for (let x = Math.floor(px - r); x <= Math.floor(px + r); x++)
+      for (let z = Math.floor(pz - r); z <= Math.floor(pz + r); z++)
+        for (let y = Math.floor(py); y <= Math.floor(py + HEIGHT - 0.001); y++)
+          if (BLOCKS[this.world.get(x, y, z)].solid) return true;
+    return false;
+  }
+
+  update(dt, gravityMul = 1) {
+    dt = Math.min(dt, 0.05);
+    const k = this.keys;
+    const feet = BLOCKS[this.world.get(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z))];
+    const body = BLOCKS[this.world.get(Math.floor(this.pos.x), Math.floor(this.pos.y + 1.0), Math.floor(this.pos.z))];
+    this.inWater = feet.key === 'water' || body.key === 'water';
+    this.inLava = feet.key === 'lava' || body.key === 'lava';
+    const swim = this.inWater || this.inLava;
+
+    // 水平输入
+    const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0);
+    const s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    let speed = k.ControlLeft || k.ControlRight ? 6.0 : 4.3;
+    if (swim) speed *= 0.55;
+    if (this.fly) speed *= 3;
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    let dx = (-sin * f + cos * s), dz = (-cos * f - sin * s);
+    const len = Math.hypot(dx, dz) || 1;
+    dx = (dx / len) * speed; dz = (dz / len) * speed;
+    // 地面上直接响应,空中保留惯性 (低重力星球会"飘")
+    const accel = this.onGround || swim || this.fly ? 18 : 4 + 3 * Math.min(1, gravityMul * 3);
+    const t = Math.min(1, accel * dt);
+    const moving = f || s;
+    this.vel.x += ((moving ? dx : 0) - this.vel.x) * t;
+    this.vel.z += ((moving ? dz : 0) - this.vel.z) * t;
+
+    // 垂直
+    const g = G0 * gravityMul;
+    if (this.fly) {
+      this.vel.y += (((k.Space ? 1 : 0) - (k.ShiftLeft ? 1 : 0)) * 10 - this.vel.y) * Math.min(1, 10 * dt);
+    } else if (swim) {
+      this.vel.y -= g * 0.25 * dt;
+      this.vel.y *= 1 - Math.min(1, 3 * dt);
+      if (k.Space) this.vel.y = Math.min(this.vel.y + 30 * dt, 3.2);
+    } else {
+      this.vel.y -= g * dt;
+      if (k.Space && this.onGround) this.vel.y = Math.sqrt(2 * G0 * 1.25); // 与星球无关:同样的起跳速度,低重力就跳得更高
+    }
+    this.vel.y = Math.max(this.vel.y, -60);
+
+    this.fallSpeed = this.vel.y;
+    this.move(this.vel.x * dt, this.vel.y * dt, this.vel.z * dt);
+  }
+
+  move(dx, dy, dz) {
+    const p = this.pos;
+    if (!this.collides(p.x + dx, p.y, p.z)) p.x += dx; else this.vel.x = 0;
+    if (!this.collides(p.x, p.y, p.z + dz)) p.z += dz; else this.vel.z = 0;
+    this.onGround = false;
+    if (!this.collides(p.x, p.y + dy, p.z)) p.y += dy;
+    else {
+      if (dy < 0) { this.onGround = true; this.landSpeed = this.vel.y; p.y = Math.floor(p.y + dy) + 1 + 0.0001; }
+      this.vel.y = 0;
+    }
+    if (p.y < -20) { p.y = 40; this.vel.set(0, 0, 0); }
+  }
+
+  applyCamera(third = false) {
+    const e = this.eye;
+    this.camera.rotation.order = 'YXZ';
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (third) {
+      const back = new THREE.Vector3(0, 0, 4.2).applyEuler(this.camera.rotation);
+      this.camera.position.copy(e).add(back);
+    } else this.camera.position.copy(e);
+  }
+
+  // 体素射线 (DDA)。返回 { x,y,z, nx,ny,nz, id } 或 null
+  raycast(maxDist = 6) {
+    const o = this.eye;
+    const dir = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
+    let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
+    const sx = Math.sign(dir.x), sy = Math.sign(dir.y), sz = Math.sign(dir.z);
+    const tdx = sx ? Math.abs(1 / dir.x) : Infinity, tdy = sy ? Math.abs(1 / dir.y) : Infinity, tdz = sz ? Math.abs(1 / dir.z) : Infinity;
+    let tx = sx > 0 ? (x + 1 - o.x) * tdx : (o.x - x) * tdx;
+    let ty = sy > 0 ? (y + 1 - o.y) * tdy : (o.y - y) * tdy;
+    let tz = sz > 0 ? (z + 1 - o.z) * tdz : (o.z - z) * tdz;
+    let nx = 0, ny = 0, nz = 0, t = 0;
+    while (t <= maxDist) {
+      const id = this.world.get(x, y, z);
+      if (id && !BLOCKS[id].liquid) return { x, y, z, nx, ny, nz, id };
+      if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
+      else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
+      else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }
+    }
+    return null;
+  }
+
+  intersectsBlock(bx, by, bz) {
+    const r = W / 2, p = this.pos;
+    return p.x + r > bx && p.x - r < bx + 1 && p.z + r > bz && p.z - r < bz + 1 && p.y + HEIGHT > by && p.y < by + 1;
+  }
+}

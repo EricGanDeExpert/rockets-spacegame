@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>火箭太空探险</title>
+<link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="crosshair"></div>
+  <div id="break-wrap"><div id="break-bar"></div></div>
+  <div id="info"></div>
+  <div id="toast"></div>
+  <div id="hotbar"></div>
+</div>
+
+<div id="menu" class="screen">
+  <h1 id="title"></h1>
+  <p id="subtitle"></p>
+  <button id="btn-start" class="big"></button>
+  <ul id="controls"></ul>
+</div>
+<div id="loading" class="screen hidden"><div id="loading-text"></div><div class="bar"><div id="loading-bar"></div></div></div>
+<div id="pause" class="screen hidden"><div id="pause-text"></div></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
