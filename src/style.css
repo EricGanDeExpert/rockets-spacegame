@@ -224,3 +224,6 @@ button.big.demo:hover { background: #ea6540; }
 #assembly .todo .tl { margin-left: 8px; }
 #assembly .todo .tl span { color: #555; font-size: 13px; }
 .qtodo { margin-top: 6px; padding-top: 6px; border-top: 1px solid #fff4; color: #ffe27a; font-size: 14px; }
+
+#launch .gear { margin-top: 8px; padding: 8px 10px; background: #fff3d6; border: 2px solid #c9a227; font-size: 14px; line-height: 1.55; color: #222; }
+#launch .gear .ok { color: #1c7a1c; } #launch .gear .bad { color: #b02020; } #launch .gear .warn { color: #a66a00; }

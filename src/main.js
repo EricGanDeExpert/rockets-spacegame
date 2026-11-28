@@ -517,7 +517,21 @@ class Game {
       [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [`推力足够 (${this.planet.name}重力 ×${gm},每台引擎能推 ${(THRUST_PER_ENGINE / gm).toFixed(1)} 块)`, thrustOK],
       [R.chk.tank, s.tanks >= 1], [R.chk.oxy, s.oxy >= 1], [`${R.chk.fuel} (${need})`, this.rocketFuel >= need],
     ];
+    // 你自己的装备: 去没有空气的星球必须穿宇航服,不然马上窒息
+    const destId = this.pendingTarget && this.pendingTarget !== this.planetId ? this.pendingTarget : (this.planetId === 'earth' ? 'moon' : 'earth');
+    const dp = PLANETS[destId], haveCnt = (k) => this.inv.count(k);
+    const suitKind = destId === 'venus' ? 'heatsuit' : (dp.cold ? 'coldsuit' : 'spacesuit');
+    const hasSuit = !dp.oxygen ? (suitKind === 'spacesuit' ? haveCnt('spacesuit') + haveCnt('heatsuit') + haveCnt('coldsuit') > 0 : haveCnt(suitKind) > 0) : true;
+    const cans = haveCnt('canister');
+    const gear = [];
+    if (!dp.oxygen) {
+      gear.push([`带上${itemName(suitKind)} (${dp.name}没有空气,<b>没有就会马上窒息</b>)`, hasSuit]);
+      chk.push([`你自己: 有${itemName(suitKind)}`, hasSuit]);
+    }
     const ready = chk.every((c) => c[1]);
+    const gearHTML = dp.oxygen ? '' : `<div class="gear"><b>🧑‍🚀 出发去${dp.name}前,你自己要准备:</b>
+      <div class="${hasSuit ? 'ok' : 'bad'}">${hasSuit ? '✔' : '✘'} ${itemName(suitKind)} ${hasSuit ? '' : `— <b>必须有才能发射</b>。怎么做: 按 E 打开背包 → 配方书 → 点“${itemName(suitKind)}” → 自动放入 (${{ spacesuit: '金属板×4 + 玻璃×1 + 铜线×2,在工作台合成', heatsuit: '陶瓷片×4 + 宇航服 + 金属板,工作台合成', coldsuit: '宇航服 + 硫磺×2 + 金属板×2 + 煤炭,工作台合成' }[suitKind]})`}</div>
+      <div class="${cans >= 2 ? 'ok' : 'warn'}">${cans >= 2 ? '✔' : '⚠'} 氧气瓶 ${cans} 个 ${cans >= 2 ? '' : '— 建议至少带 2 个 (宇航服里的氧气大约 2.5 分钟,没了会自动换瓶)。做法: 金属板×2 + 玻璃 → 2 个空瓶;空瓶 + 4 片树叶 → 氧气瓶 (在地球上)'}</div></div>`;
     const dests = Object.values(BODIES).filter((b) => b.planet && b.planet !== this.planetId);
     const done = ORDER.filter((q) => this.stats.keys && this.stats.keys[q]).map((q) => PLANETS[q].name);
     const haveFuel = this.inv.count('rocket_fuel');
@@ -528,7 +542,7 @@ class Game {
       <div class="fuelbar"><i style="width:${s.capacity ? (this.rocketFuel / s.capacity) * 100 : 0}%"></i></div>
       <div class="btnrow"><button id="lc-load" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.load} (+${FUEL_PER_ITEM})</button>
         <button id="lc-all" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.loadAll}</button><span style="align-self:center">${itemName('rocket_fuel')} ×${haveFuel}</span></div>
-      <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>
+      <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>${gearHTML}
       <div>${R.dest}:</div><div class="btnrow">${dests.map((b) => { const ok = this.isUnlocked(b.id); return `<button class="dst ${this.pendingTarget === b.id ? 'sel' : ''}" data-id="${b.id}" ${ok ? '' : 'disabled'} title="${ok ? '' : '需要先完成: ' + this.lockReason(b.id)}">${ok ? '' : '🔒 '}${b.name}${this.stats.keys && this.stats.keys[b.id] ? ' ✔' : ''}</button>`; }).join('')}</div>
       <div class="chk" style="font-size:13px;color:#444">已完成 (拿到★关键物品): ${done.join('、') || '无'} · 🔒 = 先完成前面的星球才能去 (按 H 看路线)</div>
       <div class="btnrow"><button id="lc-go" class="go" ${ready ? '' : 'disabled'}>${R.launch}</button><button id="lc-close">${R.close}</button></div></div>`;
@@ -756,11 +770,13 @@ class Game {
     return out;
   }
   digHint(k) {
-    return { iron_ore: '铁矿石: 要<b>石镐</b>。地面下 4–25 格,或出生点周围 14–36 格地面上的<b>灰色小土堆</b> (橙/米色点)',
-      copper_ore: '铜矿石: 要<b>石镐</b>。地面下 4–27 格,或灰色小土堆 (橙色点带绿)', cobble: '圆石: 挖任何<b>石头</b> (地面下 4 格以后全是石头)',
+    if ((k === 'iron_ore' || k === 'copper_ore' || k === 'dirt') && this.planetId !== 'earth') return `⚠ <b>${this.planet.name}上没有${k === 'dirt' ? '泥土' : '铁和铜'}</b>,只有地球有 — 要回地球去找 (先在地球囤够再出发)`;
+    return { iron_ore: '铁矿石: 要<b>石镐</b>。在<b>地面下 3–4 格</b>的矿脉里 (一大片一大片,离出生点 17–23 格一定有一片。往下挖 3–4 格,没有就换个地方)',
+      copper_ore: '铜矿石: 要<b>石镐</b>。<b>地面下 3–4 格</b>的矿脉里 (同上)', cobble: '圆石: 挖任何<b>石头</b> (地面下第 3 格开始全是石头)',
       sand: '沙子: 出生点周围 9–24 格有几片<b>浅黄色沙地</b> (地球上水边也有),铲子挖',
       mars_sand: '红沙: <b>火星的整个地面就是红沙</b>,出生点脚下就是,铲子挖 (熔炉能烧成玻璃)',
-      moon_dust: '月尘: <b>月球的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', sat_sand: '金沙: <b>土星的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', dirt: '泥土: 地表的棕色方块,铲子或徒手', coal: '煤炭: 挖<b>煤矿石</b> (黑点),也可以用木头当燃料 (地面下 4–24 格,或灰色小土堆里黑点)' }[k] || '';
+      moon_dust: '月尘: <b>月球的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', sat_sand: '金沙: <b>土星的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', dirt: '泥土: 地表的棕色方块,铲子或徒手 (只有地球有)',
+      coal: '煤炭: 挖<b>煤矿石</b> (黑点),在<b>地面下 3–4 格</b>的矿脉里;也可以用木头当燃料'}[k] || '';
   }
   rocketOnPad() {
     const pd = this.world.pad;
@@ -790,6 +806,7 @@ class Game {
       <div style="font-size:13px;color:#555;margin:2px 0 6px">最后要在背包里凑齐这些 (红色 = 还不够):</div><div class="matlist">${rows}</div>
       <div class="btnrow"><button id="as-go" class="go" ${ready && !onPad && !busy ? '' : 'disabled'}>🔧 自动组装!</button><button id="as-close">关闭</button></div>
       ${todoHTML}
+      <div class="todo" style="background:#e8f0ff;border-color:#5b7fcf">💡 <b>别忘了给自己准备装备:</b> 去月球、火星、金星这些<b>没有空气</b>的星球,必须有<b>宇航服</b> (金属板×4 + 玻璃×1 + 铜线×2) 和几个<b>氧气瓶</b>,不然一到就窒息。发射前控制台会检查。</div>
       ${onPad ? '<div style="font-size:13px;color:#a02020;margin-top:6px">发射台上已经有一艘火箭了 (看着它按 L 打开控制台)。</div>' : ''}
       ${busy ? '<div style="font-size:13px;color:#1c7a1c;margin-top:6px">正在组装中…</div>' : ''}
       ${plan.layout.filter((c) => c[3] === 'engine').length * 6 < plan.layout.length * gm ? `<div style="font-size:13px;color:#a02020;margin-top:6px">⚠ 这艘火箭在${this.planet.name} (重力 ×${gm}) 上飞不起来,要选引擎更多的。</div>` : ''}
@@ -837,7 +854,7 @@ class Game {
     put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
     put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');
     this.rocketFuel = 80; this.pendingTarget = 'mars';
-    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['canister', 6], ['rocket_fuel', 10],
+    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['coldsuit', 1], ['canister', 6], ['rocket_fuel', 10],
       ['cobble', 64], ['planks', 64], ['table', 1], ['furnace', 1], ['coal', 16], ['iron_ingot', 16], ['glass', 16]];
     for (const [k, n] of give) this.inv.add(k, n);
     const p = this.player;
