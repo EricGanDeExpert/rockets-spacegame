@@ -180,3 +180,13 @@ button.big.demo:hover { background: #ea6540; }
 #fatal ol { padding-left: 22px; }
 #fatal b { color: #ffd34a; }
 #errbox { position: fixed; left: 8px; bottom: 8px; z-index: 80; max-width: 70vw; background: #6a0f0f; color: #fff; padding: 6px 12px; font-size: 13px; border: 1px solid #ff8a8a; word-break: break-all; }
+
+/* ---- 方块查找 & 准星提示 ---- */
+#tgt { position: absolute; left: 50%; top: calc(50% + 40px); transform: translateX(-50%); display: none; background: #000a; padding: 3px 10px; font-size: 14px; white-space: nowrap; border: 1px solid #fff3; }
+#hud.space #tgt, #hud.cinema #tgt, #hud.demo #tgt { display: none !important; }
+#hq { width: 100%; font: inherit; font-size: 16px; padding: 8px 12px; margin: 8px 0 4px; background: #0b1020; color: #fff; border: 2px solid #ffffff40; }
+#hq:focus { outline: none; border-color: #ffd34a; }
+.hgrp h4 { margin: 14px 0 4px; }
+.brow { display: grid; grid-template-columns: 170px 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid #ffffff14; font-size: 15px; line-height: 1.55; }
+.brow b { color: #ffd34a; }
+@media (max-width: 700px) { .brow { grid-template-columns: 1fr; gap: 0; } }

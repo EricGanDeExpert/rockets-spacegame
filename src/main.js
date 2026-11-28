@@ -277,6 +277,7 @@ class Game {
     $('help-nav').onclick = (e) => { const b = e.target.closest('button'); if (b) this.openHelp(b.dataset.t); };
     $('help-body').innerHTML = `<h2>${t.title}</h2>${t.html}`;
     $('help-body').scrollTop = 0;
+    if (t.after) t.after($('help-body'));
     $('help').classList.remove('hidden');
   }
   closeHelp() {
@@ -382,6 +383,15 @@ class Game {
       this.scene.add(this.outline);
     }
     this.outline.visible = !!hit;
+    const tg = $('tgt');
+    if (tg) {
+      if (hit) {
+        const d = BLOCKS[hit.id], tools = { pickaxe: '镐', axe: '斧', shovel: '铲' }, lv = ['', '木', '石', '铁'];
+        const tool = d.tool ? `${lv[d.need] || ''}${tools[d.tool]}` : '徒手';
+        const txt = `${d.name} · ${d.hardness === Infinity ? '挖不动' : '用 ' + tool + (d.keyFor ? ' · ★关键物品' : '')}`;
+        if (tg.textContent !== txt) tg.textContent = txt; tg.style.display = 'block';
+      } else tg.style.display = 'none';
+    }
     if (hit) this.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
 
     // 挖掘
