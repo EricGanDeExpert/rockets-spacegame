@@ -216,20 +216,28 @@ export class UIManager {
     return HINT[item] || '在世界里收集';
   }
   bookHTML() {
-    const outs = [...new Set(RECIPES.map((r) => r.out))];
+    const smeltOuts = [...new Set(Object.values(SMELT).map((v) => v[0]))];
+    const outs = [...new Set([...RECIPES.map((r) => r.out), ...smeltOuts])];
     let list = '';
     for (const o of outs) {
-      const ok = RECIPES.some((r) => r.out === o && this.canCraft(r));
-      list += `<div class="bk ${ok ? 'can' : ''} ${this.sel === o ? 'sel' : ''}" data-book="${o}" title="${itemName(o)}"><img src="${itemIcon(o)}" alt=""></div>`;
+      const smeltOnly = !RECIPES.some((r) => r.out === o);
+      const ok = RECIPES.some((r) => r.out === o && this.canCraft(r)) || (smeltOnly && Object.entries(SMELT).some(([a, v]) => v[0] === o && this.inv.count(a) > 0));
+      list += `<div class="bk ${ok ? 'can' : ''} ${this.sel === o ? 'sel' : ''} ${smeltOnly ? 'fur' : ''}" data-book="${o}" title="${itemName(o)}${smeltOnly ? ' (熔炉烧制)' : ''}"><img src="${itemIcon(o)}" alt="">${smeltOnly ? '<span class="fb">🔥</span>' : ''}</div>`;
     }
     let detail = '<div class="hint">点一下左边的物品,查看怎么做、还缺什么。<br>在背包里把鼠标放到物品上按 <b>R</b> 也可以。</div>';
     if (this.sel) {
       const rs = RECIPES.filter((r) => r.out === this.sel);
       detail = `<h4>${itemName(this.sel)}</h4>`;
       if (!rs.length) {
-        detail += `<div class="note">不能合成。${this.hintFor(this.sel)}。</div>`;
-        const sm = Object.entries(SMELT).find(([, v]) => v[0] === this.sel);
-        if (sm) detail += `<div class="note">熔炉: ${itemName(sm[0])} → ${itemName(this.sel)}</div>`;
+        const sm = Object.entries(SMELT).filter(([, v]) => v[0] === this.sel);
+        if (sm.length) {
+          detail += `<div class="note"><b>🔥 这个不是在工作台合成的,要在“熔炉”里烧。</b></div>`;
+          for (const [inp] of sm) {
+            const have = this.inv.count(inp);
+            detail += `<div class="recipe"><div class="ing ${have ? 'ok' : 'bad'}" data-book="${inp}"><img src="${itemIcon(inp)}" alt=""> 原料: ${itemName(inp)} <span>${have} 个</span></div>
+              <div class="note"><b>怎么做:</b><br>① 8 块圆石围一圈 (中间空) 合成<b>熔炉</b>,放到地上<br>② 对着熔炉按<b>右键</b>打开<br>③ <b>上格</b>放 ${itemName(inp)}<br>④ <b>下格</b>放燃料 (煤炭 / 木头 / 木板)<br>⑤ 等约 4 秒,从<b>右边</b>格子拿走 ${itemName(this.sel)}</div></div>`;
+          }
+        } else detail += `<div class="note">不能合成。${this.hintFor(this.sel)}。</div>`;
       }
       rs.forEach((r) => {
         const need = this.needs(r), ok = this.canCraft(r), big = !this.fits(r) && !(this.kind === 'table');
