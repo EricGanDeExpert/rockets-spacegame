@@ -74,6 +74,30 @@ export class World {
     this.heights[x + z * this.sizeX] = top;
   }
 
+  // 地表露头: 出生点周围露在地面上的矿 (一小块 2x2,地表和下面一层)
+  outcrops(rnd, defs) {
+    const cx = this.sizeX / 2, cz = this.sizeZ / 2;
+    for (const [blk, count] of defs) {
+      let placed = 0, tries = 0;
+      while (placed < count && tries++ < 200) {
+        const a = rnd() * 6.2832, d = 14 + rnd() * 22;
+        const x = Math.floor(cx + Math.cos(a) * d), z = Math.floor(cz + Math.sin(a) * d);
+        if (x < 4 || z < 4 || x >= this.sizeX - 5 || z >= this.sizeZ - 5) continue;
+        if (Math.abs(x - (cx + 6)) < 6 && Math.abs(z - (cz - 2)) < 6) continue;           // 别压到发射台
+        const top = this.heights[x + z * this.sizeX];
+        if (BLOCKS[this.get(x, top + 1, z)].liquid || !BLOCKS[this.get(x, top, z)].solid) continue;
+        // 3x3 的小土包: 中间凸起 2 格,上下左右凸起 1 格,远远就能看到
+        for (let dx = 0; dx < 3; dx++) for (let dz = 0; dz < 3; dz++) {
+          const yy = this.heights[(x + dx) + (z + dz) * this.sizeX];
+          if (BLOCKS[this.get(x + dx, yy + 1, z + dz)].liquid) continue;
+          const bump = dx === 1 && dz === 1 ? 2 : (dx === 1 || dz === 1 ? 1 : 0);
+          for (let k = -1; k <= bump; k++) this.set(x + dx, yy + k, z + dz, blk);
+        }
+        placed++;
+      }
+    }
+  }
+
   // 关键矿: 在 (x,y,z) 放矿,上面立一根信标柱 (远处就能看到)
   keySite(x, y, z, oreKey, pillar = 14) {
     this.set(x, y, z, B[oreKey]);
@@ -120,7 +144,8 @@ export class World {
 
   ores(rnd, defs) {
     // defs: [[block, 数量, 最低y, 最高y, 团大小]]
-    for (const [blk, count, y0, y1, size] of defs) {
+    for (const [blk, count0, y0, y1, size] of defs) {
+      const count = Math.round(count0 * 10);   // 矿太少会让人挖半天一无所获,所以多放一些
       for (let n = 0; n < count; n++) {
         let x = Math.floor(rnd() * this.sizeX), z = Math.floor(rnd() * this.sizeZ), y = y0 + Math.floor(rnd() * (y1 - y0));
         for (let k = 0; k < size; k++) {
@@ -154,6 +179,7 @@ export class World {
     this.ores(rnd, [
       [B.coal_ore, 220, 6, 40, 9], [B.iron_ore, 160, 4, 32, 7], [B.copper_ore, 110, 4, 28, 6],
     ]);
+    this.outcrops(rnd, [[B.coal_ore, 4], [B.iron_ore, 4], [B.copper_ore, 3]]);
     // 树
     for (let i = 0; i < 260; i++) {
       const x = 4 + Math.floor(rnd() * (this.sizeX - 8)), z = 4 + Math.floor(rnd() * (this.sizeZ - 8));
@@ -197,6 +223,7 @@ export class World {
       this.fill(x, z, h, [[B.moon_dust, 3], [B.moon_rock, Infinity]]);
     }
     this.ores(rnd, [[B.iron_ore, 140, 4, 30, 8], [B.copper_ore, 90, 4, 28, 6], [B.ice, 40, 6, 22, 8]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3]]);
     // 陨石坑底部的冰 (露在地表,一眼就能找到)
     for (const [cx, cz, r] of craters) {
       if (r < 7) continue;
@@ -224,6 +251,7 @@ export class World {
       this.fill(x, z, h, [[B.mars_sand, 3], [B.mars_rock, Infinity]]);
     }
     this.ores(rnd, [[B.ice, 170, 6, 28, 10], [B.iron_ore, 150, 4, 30, 7], [B.copper_ore, 100, 4, 28, 6], [B.coal_ore, 60, 4, 24, 6]]);
+    this.outcrops(rnd, [[B.ice, 3], [B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     {
       const [kx, kz] = this.keySpot(rnd, 30), sy = this.heights[kx + kz * this.sizeX], oy = sy - 8;
       for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) { // 古迹密室 5x5, 高 3
@@ -252,6 +280,7 @@ export class World {
       for (let y = h + 1; y <= sea; y++) this.set(x, y, z, B.lava);
     }
     this.ores(rnd, [[B.iron_ore, 140, 4, 28, 7], [B.copper_ore, 120, 4, 26, 7], [B.coal_ore, 40, 4, 22, 6]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     { const [kx, kz] = this.keySpot(rnd, 30); this.island(kx, kz, { liquid: B.lava, seaY: sea, top: B.venus_rock, rock: B.basalt, ore: 'core_crystal' }); }
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
     // 找一块干燥的出生点
@@ -277,6 +306,7 @@ Object.assign(World.prototype, {
       this.fill(x, z, h, [[band, 3], [B.jup_b, Infinity]]);
     }
     this.ores(rnd, [[B.iron_ore, 160, 4, 14, 8], [B.copper_ore, 110, 4, 14, 6], [B.coal_ore, 80, 4, 14, 7]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     const [kx, kz] = this.keySpot(rnd, 28);
     this.spire(kx, kz, { block: B.jup_a, ore: 'hydro_ore', height: 32 });
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
@@ -292,6 +322,7 @@ Object.assign(World.prototype, {
       this.fill(x, z, h, [[B.sat_sand, 3], [B.ring_ice, Infinity]]);
     }
     this.ores(rnd, [[B.iron_ore, 150, 4, 20, 8], [B.copper_ore, 110, 4, 20, 6], [B.coal_ore, 80, 4, 20, 7]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     // 钥匙: 埋在环冰大土丘中心 (要挖穿 9 格环冰)
     const [kx, kz] = this.keySpot(rnd, 28), base = this.heights[kx + kz * this.sizeX];
     this.disk(kx, kz, 8, (x, z, d) => { const hh = Math.floor(10 * Math.sqrt(Math.max(0, 1 - (d / 8) ** 2))); for (let y = 1; y <= hh; y++) this.set(x, base + y, z, B.ring_ice); });
@@ -311,6 +342,7 @@ Object.assign(World.prototype, {
       this.fill(x, z, h, [[B.ura_ice, Infinity]]);
     }
     this.ores(rnd, [[B.iron_ore, 150, 4, 20, 8], [B.copper_ore, 110, 4, 20, 6], [B.coal_ore, 90, 4, 20, 7]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     const [kx, kz] = this.keySpot(rnd, 28);
     this.spire(kx, kz, { block: B.ura_ice, ore: 'diamond_ore', height: 34 });
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
@@ -330,6 +362,7 @@ Object.assign(World.prototype, {
       for (let y = h + 1; y <= sea; y++) this.set(x, y, z, B.nep_sea);
     }
     this.ores(rnd, [[B.iron_ore, 150, 4, 14, 8], [B.copper_ore, 110, 4, 14, 6], [B.coal_ore, 90, 4, 14, 7]]);
+    this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
     const [kx, kz] = this.keySpot(rnd, 32);
     this.island(kx, kz, { liquid: B.nep_sea, seaY: sea, top: B.nep_rock, rock: B.nep_rock, ore: 'abyss_ore' });
     this.spawn = { x: cx + 0.5, z: cz + 0.5 };
