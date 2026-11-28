@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { T, UI } from './zh.js';
+import { T, UI, R, S } from './zh.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
@@ -9,6 +9,9 @@ import { ITEMS, itemIcon, itemName } from './items.js';
 import { UIManager, Furnace } from './ui.js';
 import { PlayerModel, paintSkin, canvasFromImage, loadSkinSettings, loadCustomPng } from './skin.js';
 import { Creator } from './creator.js';
+import { Space, BODIES } from './space.js';
+import { Cinematic } from './flight.js';
+import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost } from './rocket.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,7 +25,9 @@ class Game {
     this.inv = new Inventory(36);
     this.furnaces = new Map();
     this.ui = new UIManager(this);
-    this._uiT = 0;
+    this._uiT = 0; this._hudT = 0; this._mapT = 0;
+    this.worlds = {};
+    this.rocket = null; this.rocketFuel = 0; this.checkpoint = null; this.pendingTarget = null;
     this.selected = 0;
     this.third = 0; // 0 第一人称 1 背后 2 正面
     this.mode = 'menu'; // menu | loading | play | pause
@@ -38,6 +43,9 @@ class Game {
     this.resize();
     addEventListener('resize', () => this.resize());
     this.loadPlanet('earth');
+    this.space = new Space(this);
+    this.cine = new Cinematic(this);
+    this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
@@ -72,14 +80,34 @@ class Game {
     const planet = PLANETS[id];
     this.planetId = id; this.planet = planet;
     if (this.worldRenderer) this.worldRenderer.dispose();
-    this.world = new World(planet);
+    if (!this.worlds[id]) { this.worlds[id] = new World(planet); this.ensurePad(this.worlds[id]); }
+    this.world = this.worlds[id];
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
+    this.restoreSky();
+  }
+  restoreSky() {
+    const planet = this.planet;
     this.scene.background = new THREE.Color(planet.sky);
     this.scene.fog = new THREE.Fog(planet.fog, planet.fogNear, planet.fogFar);
     this.stars.visible = planet.atmosphere < 0.5;
     this.sun.scale.setScalar(planet.id === 'mars' ? 0.7 : planet.id === 'venus' ? 1.4 : 1);
   }
+  // 非地球星球需要在出生点旁建一个发射台
+  ensurePad(world) {
+    if (world.pad) return;
+    const px = Math.floor(world.spawn.x) + 6, pz = Math.floor(world.spawn.z) - 2;
+    let y = 0;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) y = Math.max(y, world.surfaceY(px + dx, pz + dz));
+    const base = world.baseStone || B.stone;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
+      for (let yy = world.surfaceY(px + dx, pz + dz) + 1; yy < y; yy++) world.set(px + dx, yy, pz + dz, base);
+      for (let yy = y + 1; yy < y + 26; yy++) world.set(px + dx, yy, pz + dz, B.air);
+      world.set(px + dx, y, pz + dz, B.pad);
+    }
+    world.pad = { x: px, y, z: pz };
+  }
+  placeRocket(world, rel) { const p = world.pad; for (const r of rel) world.set(p.x + r.dx, p.y + r.dy, p.z + r.dz, r.id); }
 
   // ---------- 界面 ----------
   bindUI() {
@@ -88,7 +116,8 @@ class Game {
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
     $('btn-start').onclick = () => this.start();
-    $('pause').onclick = () => this.canvas.requestPointerLock();
+    $('pause').onclick = () => this.lockPointer();
+    $('btn-respawn').onclick = () => this.respawn();
 
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
@@ -102,6 +131,7 @@ class Game {
         if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
         return;
       }
+      if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
@@ -122,6 +152,10 @@ class Game {
     this.renderHotbar();
   }
 
+  lockPointer() {
+    try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 需要用户手势 */ }
+  }
+
   select(i) {
     this.selected = i; this.renderHotbar();
     const s = this.inv.slots[i]; if (s) this.toast(itemName(s.item));
@@ -134,8 +168,9 @@ class Game {
   }
   closeUI() {
     this.ui.hide(); this.renderHotbar();
+    $('launch').classList.add('hidden'); this.scan = null;
     this.mode = 'pause';
-    try { this.canvas.requestPointerLock(); } catch (e) { /* 需要用户手势 */ }
+    this.lockPointer();
     setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
   }
 
@@ -179,13 +214,14 @@ class Game {
     this.toast(T.hint.start);
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
-    try { this.canvas.requestPointerLock(); } catch (e) { /* 需要用户手势 */ }
+    this.lockPointer();
   }
 
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (this.space) { this.space.camera.aspect = w / h; this.space.camera.updateProjectionMatrix(); }
   }
 
   // ---------- 交互 ----------
@@ -247,6 +283,7 @@ class Game {
         }
         return;
       }
+      if (!sneak && key === 'cockpit') { this.mouse.right = false; this.openLaunch(hit); return; }
       const slot = this.inv.slots[this.selected];
       if (slot && ITEMS[slot.item].block !== undefined) {
         const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
@@ -259,15 +296,179 @@ class Game {
     }
   }
 
+  // ---------- 火箭控制台 ----------
+  openLaunch(hit) {
+    const scan = scanRocket(this.world, hit.x, hit.y, hit.z);
+    this.scan = scan;
+    this.rocketFuel = Math.min(this.rocketFuel, scan.stats.capacity);
+    this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock();
+    this.renderLaunch();
+    $('launch').classList.remove('hidden');
+  }
+  renderLaunch() {
+    const { stats: s } = this.scan, need = ascentCost(this.planet), box = $('launch');
+    const chk = [
+      [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [R.chk.thrust, s.thrustOK],
+      [R.chk.tank, s.tanks >= 1], [R.chk.oxy, s.oxy >= 1], [`${R.chk.fuel} (${need})`, this.rocketFuel >= need],
+    ];
+    const ready = chk.every((c) => c[1]);
+    const dests = Object.values(BODIES).filter((b) => b.planet && b.planet !== this.planetId);
+    const haveFuel = this.inv.count('rocket_fuel');
+    box.innerHTML = `<div class="panel"><h3>${R.console}</h3>
+      <div class="stats"><span>${R.engines}: ${s.engines}</span><span>${R.tanks}: ${s.tanks}</span><span>${R.oxy}: ${s.oxy}</span>
+        <span>${R.shields}: ${s.shields}</span><span>${R.mass}: ${s.mass}</span><span>${R.twr}: ${s.twr.toFixed(2)}</span></div>
+      <div>${R.fuel}: ${this.rocketFuel.toFixed(0)} / ${s.capacity}</div>
+      <div class="fuelbar"><i style="width:${s.capacity ? (this.rocketFuel / s.capacity) * 100 : 0}%"></i></div>
+      <div class="btnrow"><button id="lc-load" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.load} (+${FUEL_PER_ITEM})</button>
+        <button id="lc-all" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.loadAll}</button><span style="align-self:center">${itemName('rocket_fuel')} ×${haveFuel}</span></div>
+      <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>
+      <div>${R.dest}:</div><div class="btnrow">${dests.map((b) => `<button class="dst ${this.pendingTarget === b.id ? 'sel' : ''}" data-id="${b.id}">${b.name}</button>`).join('')}</div>
+      <div class="btnrow"><button id="lc-go" class="go" ${ready ? '' : 'disabled'}>${R.launch}</button><button id="lc-close">${R.close}</button></div></div>`;
+    const load = (all) => {
+      const cap = this.scan.stats.capacity;
+      do {
+        if (!this.inv.count('rocket_fuel') || this.rocketFuel >= cap) break;
+        this.inv.remove('rocket_fuel', 1); this.rocketFuel = Math.min(cap, this.rocketFuel + FUEL_PER_ITEM);
+      } while (all);
+      this.renderLaunch(); this.renderHotbar();
+    };
+    $('lc-load').onclick = () => load(false); $('lc-all').onclick = () => load(true);
+    $('lc-close').onclick = () => this.closeUI();
+    $('lc-go').onclick = () => this.doLaunch();
+    box.querySelectorAll('.dst').forEach((b) => (b.onclick = () => { this.pendingTarget = b.dataset.id; this.renderLaunch(); }));
+  }
+  doLaunch() {
+    const { blocks, stats } = this.scan, pad = this.world.pad;
+    const rel = toRelative(blocks, pad);
+    this.checkpoint = { planet: this.planetId, rel, fuel: this.rocketFuel };
+    this.rocket = { rel, capacity: stats.capacity, stats, fuel: this.rocketFuel - ascentCost(this.planet) };
+    for (const b of blocks) this.world.set(b.x, b.y, b.z, B.air);
+    $('launch').classList.add('hidden'); this.scan = null;
+    this.mode = 'ascent'; this.model.root.visible = false;
+    $('hud').classList.add('cinema');
+    this.cine.start('ascent', rel, pad);
+  }
+
+  // ---------- 太空 ----------
+  enterSpace() {
+    const r = this.rocket;
+    this.cine.stop();
+    this.mode = 'space';
+    $('hud').classList.remove('cinema'); $('hud').classList.add('space');
+    $('space-hud').classList.remove('hidden');
+    document.exitPointerLock();
+    this.space.enter({ rel: r.rel, fuel: r.fuel, capacity: r.capacity, oxySeconds: r.stats.oxySeconds, shields: r.stats.shields, fromBody: this.planetId });
+    if (this.pendingTarget) this.space.setTarget(this.pendingTarget);
+  }
+  spaceKey(e) {
+    const sp = this.space, sh = sp.ship; if (!sh || !sh.alive) return;
+    if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 2; }
+    else if (e.code === 'KeyT') {
+      if (!sp.target) { this.toast(S.target + ': ' + S.none); return; }
+      if (sh.fuel <= 0) { this.toast(S.noFuel); return; }
+      sp.ap = !sp.ap;
+    }
+    else if (e.code === 'BracketRight') sp.warp = Math.min(4, sp.warp * 2);
+    else if (e.code === 'BracketLeft') sp.warp = Math.max(1, sp.warp / 2);
+    else if (e.code === 'KeyR') { if (sh.fuel <= 0) this.onShipDeath('fuel'); else this.toast(S.noFuel + '? ' + S.keys.split('  ')[0]); }
+    else if (e.code === 'KeyL') this.tryLand();
+  }
+  tryLand() {
+    const sp = this.space, sh = sp.ship, b = sp.canLand;
+    if (!b) return;
+    if (sh.vel.length() > 6) { this.toast(S.tooFast); return; }
+    const planet = PLANETS[b.planet], cost = landingCost(planet);
+    if (sh.fuel < cost) { this.toast(`${S.noFuelLand} (${cost})`); return; }
+    sh.fuel -= cost; this.rocket.fuel = sh.fuel;
+    this.rocket.oxyLeft = sh.oxy;
+    sp.ap = false;
+    this.loadPlanet(b.planet);
+    this.mode = 'descent';
+    $('hud').classList.remove('space'); $('hud').classList.add('cinema'); $('space-hud').classList.add('hidden');
+    this.cine.start('descent', this.rocket.rel, this.world.pad);
+  }
+  finishLanding() {
+    const rel = this.rocket.rel;
+    this.cine.stop();
+    this.placeRocket(this.world, rel);
+    this.rocketFuel = this.rocket.fuel;
+    this.checkpoint = { planet: this.planetId, rel, fuel: this.rocketFuel };
+    this.afterArrive();
+    this.toast(`${S.checkpointSaved}: ${this.planet.name}`);
+  }
+  afterArrive() {
+    $('hud').classList.remove('cinema', 'space'); $('space-hud').classList.add('hidden');
+    this.restoreSky();
+    this.player.setWorld(this.world);
+    this.player.keys = {};
+    this.mode = 'pause'; $('pause').classList.remove('hidden');
+    this.lockPointer();
+  }
+  onShipDeath(reason) {
+    this.mode = 'dead'; document.exitPointerLock();
+    $('death-title').textContent = S.dead[reason] || S.dead.hurt;
+    $('death-sub').textContent = `${S.checkpoint}: ${PLANETS[this.checkpoint?.planet || 'earth'].name}`;
+    $('btn-respawn').textContent = S.respawn;
+    $('death').classList.remove('hidden');
+  }
+  respawn() {
+    $('death').classList.add('hidden');
+    this.cine.stop();
+    const cp = this.checkpoint || { planet: 'earth', rel: null, fuel: 0 };
+    this.loadPlanet(cp.planet);
+    if (cp.rel) {
+      const k = cp.rel.find((r) => BLOCKS[r.id].key === 'cockpit'), p = this.world.pad;
+      if (!k || this.world.get(p.x + k.dx, p.y + k.dy, p.z + k.dz) !== k.id) this.placeRocket(this.world, cp.rel);
+    }
+    this.rocketFuel = cp.fuel;
+    this.afterArrive();
+  }
+  updateSpaceHUD() {
+    const sp = this.space, sh = sp.ship; if (!sh) return;
+    const info = sp.info();
+    const meter = (v, max, col) => `<span class="meter"><i style="width:${Math.max(0, Math.min(1, v / max)) * 100}%;background:${col}"></i></span>`;
+    let h = `${S.speed}: ${sh.vel.length().toFixed(1)} ${sp.warp > 1 ? `&nbsp;⏩×${sp.warp}` : ''}<br>
+      ${S.fuel}${meter(sh.fuel, sh.capacity, '#ff9a1f')} ${sh.fuel.toFixed(0)}<br>
+      ${S.oxygen}${meter(sh.oxy, sh.oxyMax, '#4ab0ff')} ${sh.oxy.toFixed(0)}s<br>
+      ${S.heat}${meter(sh.heat, 100, sh.heat > 60 ? '#ff3a2a' : '#ffb03a')}<br>`;
+    if (info.tb) h += `${S.target}: ${info.tb.name} &nbsp;${S.dist}: ${Math.max(0, info.dist).toFixed(0)} &nbsp;${S.eta}: ${info.eta.toFixed(0)}s<br>`;
+    else h += `${S.target}: ${S.none} (点击右上角地图)<br>`;
+    h += `${sp.ap ? '🛰 ' + S.autopilot : S.manual}<br>`;
+    if (sp.burn) h += `<div class="warn">⚠ ${S.burn}</div>`;
+    if (sp.canLand) h += `<div class="warn" style="color:#7dff7d">${S.land} — ${sp.canLand.name}</div>`;
+    if (sh.fuel <= 0) h += `<div class="warn">${S.noFuel} — R</div>`;
+    h += `<div class="keys">${S.keys}</div>`;
+    $('space-hud').innerHTML = h;
+  }
+
   // ---------- 主循环 ----------
   frame() {
     const dt = this.clock.getDelta();
+    if (this.mode === 'space') {
+      this.space.update(dt, this.player.keys);
+      this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
+      this.space.drawMap();
+      this.stars.position.copy(this.camera.position);
+      this.renderer.render(this.space.scene, this.space.camera);
+      return;
+    }
+    this.space.updateBodies(dt);
+    if (this.mode === 'ascent' || this.mode === 'descent') {
+      this.cine.update(dt);
+      this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
+      this.stars.position.copy(this.camera.position);
+      this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250)); this.sun.lookAt(this.camera.position);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
     if (this.mode === 'play') {
       this.player.update(dt, this.planet.gravity);
       this.handleInteraction(dt);
     }
     for (const f of this.furnaces.values()) f.tick(dt);
     this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
+    this._mapT += dt; if (this._mapT > 0.25 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
     this.model.root.visible = this.third > 0;
@@ -288,3 +489,4 @@ class Game {
 }
 
 window.__game = new Game();
+window.__dbg = { B, BLOCKS, BODIES };

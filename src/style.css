@@ -68,3 +68,35 @@ button.big.alt:hover { background: #667282; }
 .cr-btns { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
 .sm { font: inherit; font-size: 15px; padding: 8px 16px; color: #fff; background: #3b4a6b; border: 2px solid #1d2740; cursor: pointer; }
 .sm:hover { background: #4a5d85; }
+
+/* ---- 小地图 / 太空 HUD / 控制台 ---- */
+#minimap { position: absolute; right: 12px; top: 12px; width: 220px; height: 220px; pointer-events: none; }
+#hud.space #minimap { pointer-events: auto; cursor: crosshair; }
+#hud.space #info, #hud.cinema #info,
+#hud.space #hotbar, #hud.space #crosshair, #hud.space #break-wrap, #hud.space #vitals,
+#hud.cinema #hotbar, #hud.cinema #crosshair, #hud.cinema #break-wrap, #hud.cinema #vitals { display: none; }
+#big-msg { position: absolute; left: 50%; top: 28%; transform: translateX(-50%); font-size: 96px; font-weight: bold; text-shadow: 0 4px 0 #b3401a, 0 0 30px #000; opacity: 0; transition: opacity .2s; }
+#space-hud { position: absolute; left: 14px; top: 12px; font-size: 17px; line-height: 1.7; text-shadow: 0 1px 4px #000; min-width: 260px; }
+#space-hud .meter { width: 200px; height: 12px; background: #0008; border: 1px solid #fff8; display: inline-block; vertical-align: middle; margin-left: 8px; }
+#space-hud .meter i { display: block; height: 100%; }
+#space-hud .warn { color: #ff6a4a; font-weight: bold; animation: blink 0.6s infinite alternate; }
+#space-hud .keys { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 14px; opacity: .85; background: #0008; padding: 6px 14px; white-space: nowrap; }
+@keyframes blink { to { opacity: .35; } }
+#hud #info { top: 244px; left: auto; right: 12px; text-align: right; }
+#vitals { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); display: flex; gap: 22px; font-size: 18px; text-shadow: 0 1px 3px #000; white-space: nowrap; }
+#launch { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+#launch .panel { min-width: 440px; max-width: 94vw; }
+#launch .panel h3 { font-size: 20px; }
+#launch .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin-bottom: 10px; font-size: 16px; }
+#launch .chk { margin: 8px 0; font-size: 15px; line-height: 1.6; }
+#launch .ok { color: #1c7a1c; } #launch .bad { color: #b02020; }
+#launch .fuelbar { height: 16px; background: #555; border: 2px solid #222; margin: 6px 0; position: relative; }
+#launch .fuelbar i { position: absolute; left: 0; top: 0; bottom: 0; background: #ff9a1f; }
+#launch .btnrow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#launch button { font: inherit; font-size: 16px; padding: 8px 16px; cursor: pointer; border: 2px solid #222; background: #8b8b8b; color: #111; }
+#launch button:hover:not(:disabled) { background: #a9a9a9; }
+#launch button:disabled { opacity: .45; cursor: not-allowed; }
+#launch button.go { background: #d9532f; color: #fff; font-weight: bold; }
+#launch button.sel { background: #6fe06f; }
+#death { background: rgba(60,0,0,.8); z-index: 25; }
+#death h2 { font-size: 48px; margin: 0 0 8px; }

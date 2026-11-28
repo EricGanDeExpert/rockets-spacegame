@@ -112,6 +112,7 @@ export class World {
     }
     // 发射台 (出生点旁)
     this.padX = Math.floor(cx) + 6; this.padZ = Math.floor(cz) - 2;
+    this.pad = { x: this.padX, y: 25, z: this.padZ };
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
       const x = this.padX + dx, z = this.padZ + dz;
       for (let y = 26; y < 40; y++) this.set(x, y, z, B.air);
@@ -179,7 +180,7 @@ export class World {
 }
 
 // ---------- 网格生成 ----------
-const FACES = [
+export const FACES = [
   { d: [1, 0, 0], v: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], s: 0.8, t: 1 },
   { d: [-1, 0, 0], v: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], s: 0.8, t: 1 },
   { d: [0, 1, 0], v: [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]], s: 1.0, t: 0 },
@@ -187,9 +188,9 @@ const FACES = [
   { d: [0, 0, 1], v: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], s: 0.9, t: 1 },
   { d: [0, 0, -1], v: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], s: 0.7, t: 1 },
 ];
-const UVC = [[0, 0], [1, 0], [1, 1], [0, 1]];
+export const UVC = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const uvCache = {};
-function uvOf(key) { return uvCache[key] || (uvCache[key] = tileUV(key)); }
+export function uvOf(key) { return uvCache[key] || (uvCache[key] = tileUV(key)); }
 
 export function buildChunk(world, cx, cz) {
   const pos = [], uv = [], col = [], idx = [];
