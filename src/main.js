@@ -97,6 +97,7 @@ class Game {
     this.cine = new Cinematic(this);
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
+    try { if (sessionStorage.getItem('rockets_autostart') === 'new') { sessionStorage.removeItem('rockets_autostart'); setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
   }
 
   // ---------- 角色外观 ----------
@@ -183,17 +184,16 @@ class Game {
     $('btn-continue').onclick = () => this.start(true);
     addEventListener('beforeunload', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
-    $('pause').addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      this.heldBtn = e.button;                       // 记住按下的键: 恢复后直接开始挖
-      this.lockPointer();
-      setTimeout(() => {
-        if (this.mode !== 'pause' || document.pointerLockElement === this.canvas) return;
-        this.noLock = true; this.mode = 'play'; $('pause').classList.add('hidden');
-        this.applyHeld();
-        this.toast('无法锁定鼠标 — 用方向键 ↑↓←→ 转动视角');
-      }, 350);
-    });
+    $('p-resume').addEventListener('mousedown', (e) => { e.preventDefault(); this.resumeFromPause(e.button); });
+    $('p-save').onclick = () => {
+      const ok = ['play', 'pause', 'ui'].includes(this.mode) && !this.noSave && !this.menuOpen;
+      if (ok) this.save();
+      $('p-save').textContent = ok ? '✔ 已保存' : '现在不能保存 (太空 / 试玩中),降落后会自动保存';
+      setTimeout(() => { $('p-save').textContent = '💾 保存进度'; }, 2200);
+    };
+    $('p-help').onclick = () => this.openHelp('basic');
+    $('p-menu').onclick = () => this.leaveToMenu();
+    $('p-new').onclick = () => this.newWorld();
     $('btn-respawn').onclick = () => this.respawn();
 
     document.addEventListener('pointerlockchange', () => {
@@ -209,6 +209,12 @@ class Game {
       if (this.mode === 'ui') {
         if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
         return;
+      }
+      if (e.code === 'Escape') {
+        if (this.demo) { location.reload(); return; }
+        if (this.mode === 'pause' && !$('pause').classList.contains('hidden')) { e.preventDefault(); this.resumeFromPause(0); return; }
+        if (this.mode === 'play' && this.noLock) { this.mode = 'pause'; this.mouse.left = this.mouse.right = false; $('pause').classList.remove('hidden'); return; }
+        if (['space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); if (this.menuOpen) this.resumeFromPause(0); else this.openPauseMenu(); return; }
       }
       if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
@@ -286,6 +292,38 @@ class Game {
       this.mode = 'pause'; this.lockPointer();
       setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 250);
     }
+  }
+
+  // ---------- 暂停菜单 (Esc) ----------
+  resumeFromPause(btn = 0) {
+    if (this.menuOpen) { this.menuOpen = false; $('pause').classList.add('hidden'); return; }   // 太空 / 过场中的暂停
+    this.heldBtn = btn;                                  // 记住按下的键: 恢复后直接开始挖
+    this.lockPointer();
+    setTimeout(() => {
+      if (this.mode !== 'pause' || document.pointerLockElement === this.canvas) return;
+      this.noLock = true; this.mode = 'play'; $('pause').classList.add('hidden');
+      this.applyHeld();
+      this.toast('无法锁定鼠标 — 用方向键 ↑↓←→ 转动视角,Esc 暂停');
+    }, 350);
+  }
+  openPauseMenu() {            // 用于太空 / 升空 / 降落: 暂停画面并显示菜单
+    this.menuOpen = true; this.mouse.left = this.mouse.right = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    $('pause').classList.remove('hidden');
+  }
+  leaveToMenu() {
+    if (this.mode === 'space' || this.mode === 'ascent' || this.mode === 'descent') this.toast('飞行中离开: 会回到上一次的存档');
+    this.save();
+    location.reload();         // 回到主菜单 (存档里有进度,可以点“继续游戏”)
+  }
+  newWorld() {
+    if (!this._confirmNewW) {
+      this._confirmNewW = true; $('p-new').textContent = '⚠ 再点一次: 删除当前存档,重新开始';
+      setTimeout(() => { this._confirmNewW = false; $('p-new').textContent = '🌍 新建世界'; }, 4000); return;
+    }
+    this.noSave = true;        // 关页面时不要再把旧世界存回去
+    try { localStorage.removeItem('rockets_save_v1'); sessionStorage.setItem('rockets_autostart', 'new'); } catch (e) { /* 忽略 */ }
+    location.reload();
   }
 
   // 恢复游戏时,如果鼠标键还按着,就继续挖/放
@@ -817,7 +855,7 @@ class Game {
   // ---------- 主循环 ----------
   frame() {
     const dt = this.clock.getDelta();
-    if (this.helpOpen) {
+    if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';
       this.renderer.render(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera);
       return;

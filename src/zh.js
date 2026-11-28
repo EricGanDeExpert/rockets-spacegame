@@ -7,7 +7,7 @@ export const T = {
   quick: '⚡ 直接试飞火箭',
   demo: '🎬 观看火箭飞行演示 (自动)',
   loading: '正在生成世界…',
-  resume: '点击屏幕继续游戏',
+  resume: '游戏暂停',
   controls: [
     'W A S D — 移动',
     '空格 — 跳跃',
@@ -22,7 +22,7 @@ export const T = {
     'F5 — 切换视角',
     'H — 玩法手册 (随时可按)',
     'M — 静音',
-    'Esc — 暂停',
+    'Esc — 暂停菜单 (保存 / 回主菜单 / 新建世界)',
   ],
   planets: { earth: '地球', moon: '月球', mars: '火星', venus: '金星', jupiter: '木星', saturn: '土星', uranus: '天王星', neptune: '海王星' },
   hint: {

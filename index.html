@@ -63,7 +63,15 @@
   <div><button id="cr-save" class="big">保存</button><button id="cr-back" class="big alt">返回</button></div>
 </div>
 <div id="loading" class="screen hidden"><div id="loading-text"></div><div class="bar"><div id="loading-bar"></div></div></div>
-<div id="pause" class="screen hidden"><div id="pause-text"></div><div class="sub">按住鼠标左键可直接开始挖 · 按 H 打开玩法手册</div></div>
+<div id="pause" class="screen hidden">
+  <h2 id="pause-text">游戏暂停</h2>
+  <button id="p-resume" class="big">▶ 继续游戏</button>
+  <button id="p-save" class="big alt">💾 保存进度</button>
+  <button id="p-help" class="big alt">📖 玩法手册</button>
+  <button id="p-menu" class="big alt">🏠 保存并回到主菜单</button>
+  <button id="p-new" class="big demo">🌍 新建世界</button>
+  <div class="sub">按 Esc 也可以继续 · 此时鼠标是自由的,可以点按钮</div>
+</div>
 
 <script type="module" src="./src/main.js"></script>
 </body>

@@ -195,3 +195,9 @@ button.big.demo:hover { background: #ea6540; }
 .screen { overflow-y: auto; justify-content: safe center; }
 #menu { padding-top: 24px; padding-bottom: 24px; }
 @media (max-height: 760px) { #menu h1 { font-size: 44px; } #menu p { margin-bottom: 14px; } #controls { display: none; } button.big { padding: 10px 34px; font-size: 19px; } }
+
+/* ---- 暂停菜单 ---- */
+#pause { cursor: default; font-size: 18px; }
+#pause h2 { font-size: 40px; margin: 0 0 14px; text-shadow: 0 3px 0 #000a; }
+#pause .sub { font-size: 14px; opacity: .75; margin-top: 12px; }
+#pause button.big { min-width: 300px; }
