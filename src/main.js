@@ -1,11 +1,14 @@
 import * as THREE from 'three';
-import { T } from './zh.js';
+import { T, UI } from './zh.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
 import { Player } from './player.js';
 import { Inventory } from './inventory.js';
 import { ITEMS, itemIcon, itemName } from './items.js';
+import { UIManager, Furnace } from './ui.js';
+import { PlayerModel, paintSkin, canvasFromImage, loadSkinSettings, loadCustomPng } from './skin.js';
+import { Creator } from './creator.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,8 +20,11 @@ class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 600);
     this.inv = new Inventory(36);
+    this.furnaces = new Map();
+    this.ui = new UIManager(this);
+    this._uiT = 0;
     this.selected = 0;
-    this.third = false;
+    this.third = 0; // 0 第一人称 1 背后 2 正面
     this.mode = 'menu'; // menu | loading | play | pause
     this.mining = null;
     this.mouse = { left: false, right: false };
@@ -26,12 +32,24 @@ class Game {
     this.planetId = 'earth';
     this.clock = new THREE.Clock();
     this.makeSky();
+    this.initSkin();
     this.bindUI();
+    this.creator = new Creator(this);
     this.resize();
     addEventListener('resize', () => this.resize());
     this.loadPlanet('earth');
     this.renderer.setAnimationLoop(() => this.frame());
   }
+
+  // ---------- 角色外观 ----------
+  initSkin() {
+    this.model = new PlayerModel(paintSkin(loadSkinSettings()));
+    this.model.root.visible = false;
+    this.scene.add(this.model.root);
+    const png = loadCustomPng();
+    if (png) { const img = new Image(); img.onload = () => this.applySkin(canvasFromImage(img)); img.src = png; }
+  }
+  applySkin(canvas) { this.model.setCanvas(canvas); }
 
   // ---------- 场景 ----------
   makeSky() {
@@ -80,9 +98,14 @@ class Game {
     addEventListener('keydown', (e) => {
       if (e.repeat && e.code !== 'KeyW') { /* 忽略重复 */ }
       this.player.keys[e.code] = true;
+      if (this.mode === 'ui') {
+        if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
+        return;
+      }
       if (this.mode !== 'play') return;
+      if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
-      if (e.code === 'F5') { e.preventDefault(); this.third = !this.third; }
+      if (e.code === 'F5') { e.preventDefault(); this.third = (this.third + 1) % 3; }
       if (e.code === 'KeyF' && new URLSearchParams(location.search).has('creative')) this.player.fly = !this.player.fly;
     });
     addEventListener('keyup', (e) => { this.player.keys[e.code] = false; });
@@ -99,7 +122,22 @@ class Game {
     this.renderHotbar();
   }
 
-  select(i) { this.selected = i; this.renderHotbar(); }
+  select(i) {
+    this.selected = i; this.renderHotbar();
+    const s = this.inv.slots[i]; if (s) this.toast(itemName(s.item));
+  }
+
+  openUI(kind, furnaceKey) {
+    this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock();
+    this.ui.show(kind, furnaceKey);
+  }
+  closeUI() {
+    this.ui.hide(); this.renderHotbar();
+    this.mode = 'pause';
+    try { this.canvas.requestPointerLock(); } catch (e) { /* 需要用户手势 */ }
+    setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
+  }
 
   renderHotbar() {
     const hb = $('hotbar');
@@ -108,7 +146,8 @@ class Game {
       const s = this.inv.slots[i];
       const d = document.createElement('div');
       d.className = 'slot' + (i === this.selected ? ' sel' : '');
-      if (s) d.innerHTML = `<img src="${itemIcon(s.item)}" alt=""><span class="n">${s.count > 1 ? s.count : ''}</span>`;
+      if (s) d.innerHTML = `<img src="${itemIcon(s.item)}" alt=""><span class="n">${s.count > 1 ? s.count : ''}</span>` +
+        (s.dur !== undefined ? `<span class="dur"><i style="width:${(s.dur / ITEMS[s.item].dur) * 100}%"></i></span>` : '');
       hb.appendChild(d);
     }
   }
@@ -134,7 +173,8 @@ class Game {
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (new URLSearchParams(location.search).has('creative')) {
-      for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'metal', 'stone', 'dirt', 'sand']) this.inv.add(k, 64);
+      for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
+      for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
     this.toast(T.hint.start);
     this.mode = 'pause';
@@ -167,23 +207,49 @@ class Game {
       const same = this.mining && this.mining.x === hit.x && this.mining.y === hit.y && this.mining.z === hit.z;
       if (!same) this.mining = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
       const def = BLOCKS[hit.id];
+      const held = this.inv.slots[this.selected];
+      const ti = held && ITEMS[held.item].tool ? ITEMS[held.item] : null;
+      const match = ti && ti.tool === def.tool;
+      const tier = match ? ti.tier : 0;
+      const harvest = tier >= def.need;
+      const mult = match ? [1, 2, 3.5, 6][tier] : 1;
+      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8)) / mult;
       this.mining.t += dt;
-      const need = def.hardness === Infinity ? Infinity : def.hardness * 0.7;
       wrap.style.display = 'block'; bar.style.width = Math.min(1, this.mining.t / need) * 100 + '%';
       if (this.mining.t >= need) {
+        const fk = hit.x + ',' + hit.y + ',' + hit.z;
+        if (def.key === 'furnace' && this.furnaces.has(fk)) {
+          const f = this.furnaces.get(fk);
+          for (const s of [f.inp, f.fuel, f.out]) if (s) this.inv.add(s.item, s.count);
+          this.furnaces.delete(fk);
+        }
         this.world.set(hit.x, hit.y, hit.z, B.air);
-        if (def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
+        if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
+        else if (!harvest) this.toast(UI.needTool);
+        if (match) this.inv.damage(this.selected, 1);
         this.mining = null;
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
 
-    // 放置
+    // 使用 / 放置
     this.placeCooldown -= dt;
     if (this.mouse.right && hit && this.placeCooldown <= 0) {
       this.placeCooldown = 0.22;
+      const key = BLOCKS[hit.id].key;
+      const sneak = p.keys.ShiftLeft || p.keys.ShiftRight;
+      if (!sneak && (key === 'table' || key === 'furnace')) {
+        this.mouse.right = false;
+        if (key === 'table') this.openUI('table');
+        else {
+          const fk = hit.x + ',' + hit.y + ',' + hit.z;
+          if (!this.furnaces.has(fk)) this.furnaces.set(fk, new Furnace());
+          this.openUI('furnace', fk);
+        }
+        return;
+      }
       const slot = this.inv.slots[this.selected];
       if (slot && ITEMS[slot.item].block !== undefined) {
-        const x = hit.x + hit.nx, y = hit.y + hit.nz * 0 + hit.ny, z = hit.z + hit.nz;
+        const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
         const target = BLOCKS[this.world.get(x, y, z)];
         if ((target.key === 'air' || target.liquid) && !p.intersectsBlock(x, y, z)) {
           this.world.set(x, y, z, ITEMS[slot.item].block);
@@ -200,8 +266,17 @@ class Game {
       this.player.update(dt, this.planet.gravity);
       this.handleInteraction(dt);
     }
+    for (const f of this.furnaces.values()) f.tick(dt);
+    this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
+    this.model.root.visible = this.third > 0;
+    if (this.third > 0) {
+      const pl = this.player;
+      this.model.root.position.copy(pl.pos);
+      this.model.root.rotation.y = pl.yaw;
+      this.model.animate(dt, Math.hypot(pl.vel.x, pl.vel.z), pl.pitch);
+    }
     // 天空物体跟随相机
     this.stars.position.copy(this.camera.position);
     this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250));

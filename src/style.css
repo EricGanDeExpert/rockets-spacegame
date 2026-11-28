@@ -30,3 +30,41 @@ button.big:hover { background: #4aa04a; }
 .slot.sel { border-color: #fff; background: #fff3; }
 .slot img { width: 36px; height: 36px; image-rendering: pixelated; }
 .slot .n { position: absolute; right: 3px; bottom: 1px; font-size: 14px; font-weight: bold; text-shadow: 1px 1px 0 #000; }
+
+/* ---- 背包 / 合成界面 ---- */
+#screen { position: fixed; inset: 0; z-index: 15; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; }
+.panel { background: #c6c6c6; border: 3px solid #000; box-shadow: inset 3px 3px 0 #fff, inset -3px -3px 0 #555; padding: 14px 16px 16px; color: #222; }
+.panel h3 { margin: 0 0 10px; font-size: 16px; color: #333; }
+.panel .slot { background: #8b8b8b; border: 2px solid; border-color: #373737 #fff #fff #373737; cursor: pointer; }
+.panel .slot:hover { background: #a9a9a9; }
+.panel .row { display: flex; }
+.panel .sep { height: 10px; }
+.panel .rows { display: flex; flex-direction: column; }
+.craftbox { display: flex; align-items: center; gap: 14px; justify-content: center; margin-bottom: 14px; }
+.craftbox .arrow { font-size: 28px; color: #555; }
+.craftbox .slot.big { width: 60px; height: 60px; }
+.craftbox .col { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.flame { width: 14px; height: 22px; background: #555; position: relative; }
+.flame i { position: absolute; bottom: 0; left: 0; right: 0; background: #ff9a1f; }
+.arrow.bar { width: 46px; height: 14px; background: #666; position: relative; }
+.arrow.bar i { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; }
+.dur { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 3px; background: #000; }
+.dur i { display: block; height: 100%; background: #6fe06f; }
+#cursor-item { position: fixed; pointer-events: none; transform: translate(-50%, -50%); z-index: 30; }
+#cursor-item img { width: 36px; height: 36px; image-rendering: pixelated; }
+#cursor-item .n { position: absolute; right: -4px; bottom: -2px; font-size: 14px; font-weight: bold; text-shadow: 1px 1px 0 #000; color: #fff; }
+
+/* ---- 角色创建 ---- */
+button.big.alt { background: #55606e; border-color: #2c333c; box-shadow: inset 0 -5px 0 #3e4752, inset 0 3px 0 #7d8998; }
+button.big.alt:hover { background: #667282; }
+#creator h2 { margin: 0 0 8px; font-size: 32px; }
+.cr-body { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; justify-content: center; margin-bottom: 14px; }
+#cr-canvas { width: 300px; height: 380px; background: #0006; border: 2px solid #fff4; cursor: grab; }
+#cr-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; text-align: left; font-size: 17px; }
+#cr-controls label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#cr-controls input[type=color] { width: 56px; height: 30px; border: 2px solid #fff; background: none; padding: 0; }
+#cr-controls select { font: inherit; padding: 3px 6px; }
+#cr-controls input[type=checkbox] { width: 22px; height: 22px; }
+.cr-btns { display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap; justify-content: center; }
+.sm { font: inherit; font-size: 15px; padding: 8px 16px; color: #fff; background: #3b4a6b; border: 2px solid #1d2740; cursor: pointer; }
+.sm:hover { background: #4a5d85; }

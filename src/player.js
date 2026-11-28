@@ -89,20 +89,24 @@ export class Player {
     if (p.y < -20) { p.y = 40; this.vel.set(0, 0, 0); }
   }
 
-  applyCamera(third = false) {
+  applyCamera(third = 0) {
     const e = this.eye;
     this.camera.rotation.order = 'YXZ';
-    this.camera.rotation.set(this.pitch, this.yaw, 0);
-    if (third) {
-      const back = new THREE.Vector3(0, 0, 4.2).applyEuler(this.camera.rotation);
-      this.camera.position.copy(e).add(back);
-    } else this.camera.position.copy(e);
+    if (third === 2) { // 正面看自己
+      this.camera.rotation.set(-this.pitch, this.yaw + Math.PI, 0);
+      const front = new THREE.Vector3(0, 0, -4.2).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
+      this.camera.position.copy(e).add(front);
+    } else {
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      this.camera.position.copy(e);
+      if (third === 1) this.camera.position.add(new THREE.Vector3(0, 0, 4.2).applyEuler(this.camera.rotation));
+    }
   }
 
   // 体素射线 (DDA)。返回 { x,y,z, nx,ny,nz, id } 或 null
   raycast(maxDist = 6) {
     const o = this.eye;
-    const dir = new THREE.Vector3(0, 0, -1).applyEuler(this.camera.rotation);
+    const dir = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ'));
     let x = Math.floor(o.x), y = Math.floor(o.y), z = Math.floor(o.z);
     const sx = Math.sign(dir.x), sy = Math.sign(dir.y), sz = Math.sign(dir.z);
     const tdx = sx ? Math.abs(1 / dir.x) : Infinity, tdy = sy ? Math.abs(1 / dir.y) : Infinity, tdz = sz ? Math.abs(1 / dir.z) : Infinity;

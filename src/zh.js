@@ -21,3 +21,8 @@ export const T = {
     start: '先收集木头,做一个工作台,再造你的火箭!',
   },
 };
+
+export const UI = {
+  inventory: '背包', crafting: '合成', table: '工作台', furnace: '熔炉', fuel: '燃料', input: '原料', output: '产物',
+  durability: '耐久', needTool: '需要更好的工具', character: '自定义角色', back: '返回', save: '保存',
+};

@@ -17,11 +17,29 @@
   <div id="hotbar"></div>
 </div>
 
+<div id="screen" class="hidden"></div>
+
 <div id="menu" class="screen">
   <h1 id="title"></h1>
   <p id="subtitle"></p>
   <button id="btn-start" class="big"></button>
+  <button id="btn-character" class="big alt">自定义角色</button>
   <ul id="controls"></ul>
+</div>
+<div id="creator" class="screen hidden">
+  <h2>自定义角色</h2>
+  <div class="cr-body">
+    <canvas id="cr-canvas" width="300" height="380"></canvas>
+    <div>
+      <div id="cr-controls"></div>
+      <div class="cr-btns">
+        <button id="cr-random" class="sm">随机</button>
+        <button id="cr-default" class="sm">恢复默认</button>
+        <label class="sm upl">上传皮肤 (64×64 PNG)<input id="cr-file" type="file" accept="image/png" hidden></label>
+      </div>
+    </div>
+  </div>
+  <div><button id="cr-save" class="big">保存</button><button id="cr-back" class="big alt">返回</button></div>
 </div>
 <div id="loading" class="screen hidden"><div id="loading-text"></div><div class="bar"><div id="loading-bar"></div></div></div>
 <div id="pause" class="screen hidden"><div id="pause-text"></div></div>

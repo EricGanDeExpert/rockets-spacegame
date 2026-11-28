@@ -36,10 +36,28 @@ const DEFS = [
   { key: 'moon_rock', name: '月岩', tiles: ['moon_rock'], hardness: 1.6 },
   // 发射台与火箭
   { key: 'pad', name: '发射台', tiles: ['pad'], hardness: 2.0 },
+  // 火箭零件
+  { key: 'cockpit', name: '驾驶舱', tiles: ['cockpit_top', 'cockpit_side', 'metal'], hardness: 2.0 },
+  { key: 'fuel_tank', name: '燃料箱', tiles: ['tank_end', 'tank_side', 'tank_end'], hardness: 2.0 },
+  { key: 'oxy_tank', name: '氧气罐', tiles: ['oxy_end', 'oxy_side', 'oxy_end'], hardness: 2.0 },
+  { key: 'engine', name: '火箭引擎', tiles: ['engine_top', 'engine_side', 'engine_bottom'], hardness: 2.5 },
+  { key: 'heat_shield', name: '隔热板', tiles: ['shield'], hardness: 2.5 },
+  { key: 'fin', name: '尾翼', tiles: ['fin'], hardness: 2.0 },
 ];
 
+// 挖掘信息: [工具类型, 需要的最低等级]  等级: 0=手 1=木 2=石 3=铁
+const MINING = {
+  stone: ['pickaxe', 1], cobble: ['pickaxe', 1], coal_ore: ['pickaxe', 1], iron_ore: ['pickaxe', 2], copper_ore: ['pickaxe', 2],
+  mars_rock: ['pickaxe', 1], venus_rock: ['pickaxe', 2], basalt: ['pickaxe', 3], moon_rock: ['pickaxe', 1], sulfur: ['pickaxe', 1],
+  metal: ['pickaxe', 2], ice: ['pickaxe', 0], furnace: ['pickaxe', 1], pad: ['pickaxe', 2],
+  cockpit: ['pickaxe', 2], fuel_tank: ['pickaxe', 2], oxy_tank: ['pickaxe', 2], engine: ['pickaxe', 2], heat_shield: ['pickaxe', 2], fin: ['pickaxe', 2],
+  log: ['axe', 0], planks: ['axe', 0], table: ['axe', 0], leaves: ['axe', 0],
+  dirt: ['shovel', 0], grass: ['shovel', 0], sand: ['shovel', 0], mars_sand: ['shovel', 0], moon_dust: ['shovel', 0],
+};
+DEFS.forEach((d) => { const m = MINING[d.key]; if (m) { d.tool = m[0]; d.need = m[1]; } });
+
 export const BLOCKS = DEFS.map((d, i) => ({
-  opaque: true, solid: true, liquid: false, hardness: 1, drop: undefined, ...d, id: i,
+  opaque: true, solid: true, liquid: false, hardness: 1, drop: undefined, tool: null, need: 0, ...d, id: i,
 }));
 export const B = {};
 BLOCKS.forEach((b) => { B[b.key] = b.id; if (b.drop === undefined) b.drop = b.key; });
@@ -156,6 +174,20 @@ const PAINT = {
     c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1);
   },
 };
+
+Object.assign(PAINT, {
+  cockpit_top: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(70, 120, 190); c.fillRect(4, 4, 8, 8); c.fillStyle = rgb(150, 200, 240); c.fillRect(5, 5, 3, 2); },
+  cockpit_side: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(40, 80, 150); c.fillRect(3, 4, 10, 6); c.fillStyle = rgb(130, 190, 240); c.fillRect(4, 5, 4, 2); c.fillRect(4, 5, 2, 4); },
+  tank_end: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(210, 70, 40); c.fillRect(3, 3, 10, 10); c.fillStyle = rgb(240, 110, 70); c.fillRect(4, 4, 8, 2); },
+  tank_side: (c, r) => { fillNoise(c, [225, 225, 230], 0.08, r); c.fillStyle = rgb(210, 70, 40); c.fillRect(0, 6, 16, 4); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); },
+  oxy_end: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(60, 150, 230); c.fillRect(3, 3, 10, 10); c.fillStyle = rgb(130, 200, 250); c.fillRect(4, 4, 8, 2); },
+  oxy_side: (c, r) => { fillNoise(c, [225, 225, 230], 0.08, r); c.fillStyle = rgb(60, 150, 230); c.fillRect(0, 6, 16, 4); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); },
+  engine_top: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(50, 50, 55); c.fillRect(4, 4, 8, 8); },
+  engine_side: (c, r) => { fillNoise(c, [70, 72, 80], 0.15, r); c.fillStyle = rgb(190, 195, 205); c.fillRect(0, 0, 16, 4); c.fillStyle = rgb(30, 30, 35); c.fillRect(0, 4, 16, 1); c.fillRect(3, 6, 2, 10); c.fillRect(11, 6, 2, 10); },
+  engine_bottom: (c, r) => { fillNoise(c, [40, 40, 45], 0.2, r); c.fillStyle = rgb(255, 140, 40); c.fillRect(3, 3, 10, 10); c.fillStyle = rgb(255, 230, 120); c.fillRect(5, 5, 6, 6); },
+  shield: (c, r) => { fillNoise(c, [230, 200, 160], 0.12, r); c.fillStyle = 'rgba(80,50,30,.55)'; for (const p of [0, 8]) { c.fillRect(0, p, 16, 1); c.fillRect(p, 0, 1, 16); } },
+  fin: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(200, 60, 40); c.fillRect(0, 0, 16, 3); },
+});
 
 let atlas = null;
 export function getAtlas() {

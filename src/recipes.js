@@ -1,0 +1,65 @@
+// 合成配方。shaped: 按形状 (行优先, '' 为空), shapeless: 无序
+// 3x3 工作台可用全部; 2x2 背包只能用 w<=2 且 h<=2 的配方
+const S = (rows, out, n = 1) => ({ type: 'shaped', rows, out, n });
+const L = (items, out, n = 1) => ({ type: 'shapeless', items, out, n });
+
+const tools = (mat, head) => [
+  S([[head, head, head], ['', 'stick', ''], ['', 'stick', '']], `${mat}_pickaxe`),
+  S([[head, head], [head, 'stick'], ['', 'stick']], `${mat}_axe`),
+  S([[head], ['stick'], ['stick']], `${mat}_shovel`),
+];
+
+export const RECIPES = [
+  L(['log'], 'planks', 4),
+  S([['planks'], ['planks']], 'stick', 4),
+  S([['planks', 'planks'], ['planks', 'planks']], 'table'),
+  S([['cobble', 'cobble', 'cobble'], ['cobble', '', 'cobble'], ['cobble', 'cobble', 'cobble']], 'furnace'),
+  ...tools('wood', 'planks'), ...tools('stone', 'cobble'), ...tools('iron', 'iron_ingot'),
+  L(['iron_ingot', 'iron_ingot'], 'metal_plate', 3),
+  S([['metal_plate', 'metal_plate'], ['metal_plate', 'metal_plate']], 'metal'),
+  L(['copper_ingot'], 'copper_wire', 3),
+  L(['copper_wire', 'copper_wire', 'iron_ingot'], 'circuit'),
+  S([['metal_plate', 'metal_plate', 'metal_plate'], ['metal_plate', '', 'metal_plate'], ['metal_plate', 'metal_plate', 'metal_plate']], 'fuel_tank'),
+  S([['metal_plate', 'metal_plate', 'metal_plate'], ['metal_plate', 'glass', 'metal_plate'], ['metal_plate', 'metal_plate', 'metal_plate']], 'oxy_tank'),
+  S([['metal_plate', 'glass', 'metal_plate'], ['metal_plate', 'circuit', 'metal_plate'], ['metal_plate', 'metal_plate', 'metal_plate']], 'cockpit'),
+  S([['metal_plate', 'circuit', 'metal_plate'], ['metal_plate', 'furnace', 'metal_plate'], ['metal_plate', '', 'metal_plate']], 'engine'),
+  S([['ceramic', 'ceramic', 'ceramic'], ['metal_plate', 'metal_plate', 'metal_plate']], 'heat_shield', 2),
+  S([['', 'metal_plate'], ['metal_plate', 'metal_plate']], 'fin', 2),
+  S([['metal_plate'], ['glass'], ['metal_plate']], 'canister_empty', 2),
+  // 氧气: 地球上用树叶光合作用; 其他星球用冰电解
+  L(['canister_empty', 'leaves', 'leaves', 'leaves', 'leaves'], 'canister'),
+  L(['canister_empty', 'ice', 'circuit'], 'canister'),
+  S([['metal_plate', 'glass', 'metal_plate'], ['metal_plate', '', 'metal_plate'], ['copper_wire', '', 'copper_wire']], 'spacesuit'),
+];
+
+// 熔炉配方: 输入 -> [输出, 数量]
+export const SMELT = {
+  iron_ore: ['iron_ingot', 1], copper_ore: ['copper_ingot', 1], sand: ['glass', 1], cobble: ['stone', 1],
+  dirt: ['ceramic', 1], mars_sand: ['glass', 1], log: ['coal', 1], coal: ['rocket_fuel', 1],
+};
+export const SMELT_TIME = 4; // 秒 (缩短以便游玩)
+
+// 在 grid (数组, 每项物品key或null, 宽 w) 中查找配方
+export function matchRecipe(grid, w, h) {
+  const cells = grid.map((c) => c || '');
+  const filled = cells.filter(Boolean);
+  if (!filled.length) return null;
+  // 裁剪到最小包围盒
+  let minX = w, maxX = -1, minY = h, maxY = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (cells[y * w + x]) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  for (const r of RECIPES) {
+    if (r.type === 'shapeless') {
+      if (r.items.length !== filled.length) continue;
+      const rest = [...filled]; let ok = true;
+      for (const it of r.items) { const i = rest.indexOf(it); if (i < 0) { ok = false; break; } rest.splice(i, 1); }
+      if (ok) return r;
+    } else {
+      if (r.rows.length !== bh || r.rows[0].length !== bw) continue;
+      let ok = true;
+      for (let y = 0; y < bh && ok; y++) for (let x = 0; x < bw; x++) if ((r.rows[y][x] || '') !== cells[(y + minY) * w + (x + minX)]) { ok = false; break; }
+      if (ok) return r;
+    }
+  }
+  return null;
+}
