@@ -131,7 +131,14 @@ class Game {
     $('btn-continue').onclick = () => this.start(true);
     addEventListener('beforeunload', () => this.save());
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
-    $('pause').onclick = () => this.lockPointer();
+    $('pause').onclick = () => {
+      this.lockPointer();
+      setTimeout(() => {
+        if (this.mode !== 'pause' || document.pointerLockElement === this.canvas) return;
+        this.noLock = true; this.mode = 'play'; $('pause').classList.add('hidden');
+        this.toast('无法锁定鼠标 — 用方向键 ↑↓←→ 转动视角');
+      }, 350);
+    };
     $('btn-respawn').onclick = () => this.respawn();
 
     document.addEventListener('pointerlockchange', () => {
@@ -186,6 +193,7 @@ class Game {
   closeUI() {
     this.ui.hide(); this.renderHotbar();
     $('launch').classList.add('hidden'); this.scan = null; this.save();
+    if (this.noLock) { this.mode = 'play'; return; }
     this.mode = 'pause';
     this.lockPointer();
     setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
@@ -212,7 +220,10 @@ class Game {
   async start(cont = false) {
     sfx.init();
     if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
-    else if (this.hasSave() && !confirm('开始新游戏会覆盖旧存档,确定吗?')) return;
+    else if (this.hasSave() && !this._confirmNew) {
+      this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
+      setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
+    }
     if (!cont) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
@@ -428,6 +439,7 @@ class Game {
     this.player.setWorld(this.world);
     this.player.keys = {};
     this.health = 20; this.o2 = 100; this.grace = 2;
+    if (this.noLock) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.mode = 'pause'; $('pause').classList.remove('hidden');
     this.lockPointer();
   }
@@ -580,6 +592,11 @@ class Game {
       return;
     }
     if (this.mode === 'play') {
+      if (this.noLock) {
+        const k = this.player.keys, p = this.player;
+        p.yaw += ((k.ArrowLeft ? 1 : 0) - (k.ArrowRight ? 1 : 0)) * 2.2 * dt;
+        p.pitch = Math.max(-1.55, Math.min(1.55, p.pitch + ((k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0)) * 1.6 * dt));
+      }
       this.player.update(dt, this.planet.gravity);
       this.updateVitals(dt);
       this.handleInteraction(dt);
