@@ -227,6 +227,7 @@ export class World {
       for (let y = h + 1; y <= sea; y++) this.set(x, y, z, B.water);
     }
     this.richLayer(B.coal_ore, 1); this.richLayer(B.iron_ore, 2); this.richLayer(B.copper_ore, 3);
+    this.richLayer(B.ice, 10, 0.2);      // 地球上也有冰 (永冻层),不用专门跑去月球
     this.sandPatches(rnd);
     // 树
     for (let i = 0; i < 260; i++) {
@@ -436,14 +437,27 @@ export function buildChunk(world, cx, cz) {
       const [u0, v0, u1, v1] = uvOf(tile);
       const P = def.liquid ? wpos : pos, U = def.liquid ? wuv : uv, C = def.liquid ? wcol : col, I = def.liquid ? widx : idx;
       const base = P.length / 3;
+      const aos = [1, 1, 1, 1];
+      if (!def.liquid) {                       // 每个顶点的环境光遮蔽: 看旁边 3 个方块挡了多少
+        const na = f.d[0] ? 0 : f.d[1] ? 1 : 2, ua = (na + 1) % 3, va = (na + 2) % 3;
+        const fx = wx + f.d[0], fy = y + f.d[1], fz = wz + f.d[2];
+        for (let k = 0; k < 4; k++) {
+          const vv = f.v[k], du = vv[ua] * 2 - 1, dv = vv[va] * 2 - 1;
+          const o = (a, b) => { const q = [fx, fy, fz]; q[ua] += a; q[va] += b; return BLOCKS[world.get(q[0], q[1], q[2])].opaque ? 1 : 0; };
+          const s1 = o(du, 0), s2 = o(0, dv), c = o(du, dv);
+          aos[k] = s1 && s2 ? 0 : 3 - (s1 + s2 + c);
+        }
+      }
+      const AO = [0.52, 0.7, 0.86, 1];
       for (let k = 0; k < 4; k++) {
         const vv = f.v[k];
         const top = def.liquid && vv[1] === 1 && f.d[1] !== -1 ? 0.88 : vv[1];
         P.push(wx + vv[0], y + top, wz + vv[2]);
         U.push(UVC[k][0] ? u1 : u0, UVC[k][1] ? v1 : v0);
-        C.push(f.s, f.s, f.s);
+        const sh = f.s * AO[aos[k]]; C.push(sh, sh, sh);
       }
-      I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      if (aos[0] + aos[2] < aos[1] + aos[3]) I.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);   // 翻转对角线,避免条纹
+      else I.push(base, base + 1, base + 2, base, base + 2, base + 3);
     }
   }
   const mk = (p, u, c, i) => {

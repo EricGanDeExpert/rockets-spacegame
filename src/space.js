@@ -270,8 +270,17 @@ export class Space {
     if (this.demo) {
       const a = Math.sin(this.time * 0.25) * 1.1, g = new THREE.Vector3(Math.cos(sh.heading + a), 0, Math.sin(sh.heading + a));
       cam.position.copy(target).addScaledVector(g, -17).add(new THREE.Vector3(0, 6 + Math.cos(this.time * 0.2) * 3, 0));
-    } else if (this.camMode === 0) cam.position.copy(target).addScaledVector(f, -15).add(new THREE.Vector3(0, 7, 0));
+    } else if (this.camMode === 0) {          // 第一人称: 坐在驾驶舱里,朝飞船前进的方向看
+      cam.position.copy(target).add(new THREE.Vector3(0, 0.4, 0));
+      const look = target.clone().addScaledVector(f, 200).add(new THREE.Vector3(0, 0.4, 0));
+      cam.lookAt(look);
+      const turn = ((this.game.player.keys.KeyD ? 1 : 0) - (this.game.player.keys.KeyA ? 1 : 0));
+      this.roll = (this.roll || 0) + (-turn * 0.18 - (this.roll || 0)) * Math.min(1, 4 * dt);
+      cam.rotateZ(this.roll); cam.fov = 70 + Math.min(10, sh.vel.length() * 0.7); cam.updateProjectionMatrix();
+      sh.root.visible = false; return;
+    } else if (this.camMode === 1) cam.position.copy(target).addScaledVector(f, -15).add(new THREE.Vector3(0, 7, 0));
     else cam.position.copy(target).add(new THREE.Vector3(0, 220, 0.01));
+    sh.root.visible = true; cam.fov = 60; cam.updateProjectionMatrix();
     cam.lookAt(target);
   }
 

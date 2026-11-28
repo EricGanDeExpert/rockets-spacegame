@@ -4,6 +4,8 @@ import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
 import { HELP } from './help.js';
 import { PLANS, materialsFor } from './rocketplans.js';
+import { MobManager } from './mobs.js';
+import { Effects, Hand, Clouds } from './fx.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -76,6 +78,7 @@ class Game {
     this.worlds = {}; this.pendingMods = {}; this._saveT = 0;
     this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0, keys: {} };
     this.unlockAll = new URLSearchParams(location.search).has('creative');
+    this.armor = [null]; this.attackCd = 0;
     this.health = 20; this.o2 = 100; this.lastHurt = 99; this.hurtFlash = 0; this.grace = 0; this.showQuests = true;
     this.god = new URLSearchParams(location.search).has('god');
     this.rocket = null; this.rocketFuel = 0; this.checkpoint = null; this.pendingTarget = null;
@@ -96,6 +99,9 @@ class Game {
     this.loadPlanet('earth');
     this.space = new Space(this);
     this.cine = new Cinematic(this);
+    this.mobs = new MobManager(this); this.mobs.populate();
+    this.scene.add(this.camera);                                   // 手持物品挂在相机上,相机要在场景里
+    this.fx = new Effects(this); this.hand = new Hand(this); this.clouds = new Clouds(this);
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
     try { if (sessionStorage.getItem('rockets_autostart') === 'new') { sessionStorage.removeItem('rockets_autostart'); setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
@@ -142,6 +148,7 @@ class Game {
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
     this.restoreSky();
+    if (this.mobs && !this.demo) this.mobs.populate();
   }
   restoreSky() {
     const planet = this.planet;
@@ -296,6 +303,21 @@ class Game {
     }
   }
 
+  // ---------- 驾驶舱第一人称 ----------
+  setCockpit(on) {
+    this.cockpitOn = !!on; $('cockpit').classList.toggle('hidden', !on);
+    if (!on) { $('cockpit').style.transform = ''; $('cp-glow').style.opacity = 0; }
+  }
+  setCockpitHud(d) {
+    if (!this.cockpitOn) return;
+    const items = d.items || [['高度', Math.round(d.alt) + ' m'], ['速度', Math.round(d.spd * 3.6) + ' km/h'], ['过载', d.g.toFixed(1) + ' G', d.g > 2.2], [d.t !== null && d.t !== undefined ? '发射倒计时' : '主引擎', d.t !== null && d.t !== undefined ? 'T-' + d.t.toFixed(1) : (d.power > 0.1 ? '点火' : '待机')]];
+    const html = items.map(([l, v, w]) => `<div class="gg ${w ? 'warn' : ''}"><small>${l}</small><b>${v}</b></div>`).join('');
+    const dash = $('cp-dash'); if (dash.innerHTML !== html) dash.innerHTML = html;
+    const sh = d.shake || 0;
+    $('cockpit').style.transform = sh > 0.01 ? `translate(${(Math.random() - 0.5) * sh * 14}px, ${(Math.random() - 0.5) * sh * 14}px)` : '';
+    $('cp-glow').style.opacity = Math.min(1, (d.power || 0) * (0.55 + Math.random() * 0.45));
+  }
+
   // ---------- 暂停菜单 (Esc) ----------
   resumeFromPause(btn = 0) {
     if (this.menuOpen) { this.menuOpen = false; $('pause').classList.add('hidden'); return; }   // 太空 / 过场中的暂停
@@ -434,9 +456,26 @@ class Game {
     }
     if (hit) this.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
 
+    // 攻击生物 (对着怪物按左键)
+    this.attackCd = Math.max(0, this.attackCd - dt);
+    let attacking = false;
+    if (this.mouse.left && this.mobs && this.mobs.list.length) {
+      const eye = p.eye, dirv = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(p.pitch, p.yaw, 0, 'YXZ'));
+      const mt = this.mobs.pick(eye, dirv, 3.8);
+      const bd = hit ? Math.hypot(hit.x + 0.5 - eye.x, hit.y + 0.5 - eye.y, hit.z + 0.5 - eye.z) - 0.5 : 99;
+      if (mt && mt.dist < bd) {
+        attacking = true;
+        if (this.attackCd <= 0) {
+          this.attackCd = 0.5;
+          const held = this.inv.slots[this.selected], hi = held && ITEMS[held.item].dmg ? ITEMS[held.item] : null;
+          this.mobs.hit(mt.mob, hi ? hi.dmg : 1.5, p.pos); sfx.break();
+          if (hi) this.inv.damage(this.selected, 1);
+        }
+      }
+    }
     // 挖掘
     const wrap = $('break-wrap'), bar = $('break-bar');
-    if (this.mouse.left && hit) {
+    if (this.mouse.left && hit && !attacking) {
       const same = this.mining && this.mining.x === hit.x && this.mining.y === hit.y && this.mining.z === hit.z;
       if (!same) this.mining = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
       const def = BLOCKS[hit.id];
@@ -447,7 +486,7 @@ class Game {
       const harvest = Math.max(tier, 1) >= def.need;   // 徒手相当于 1 级: 石头、煤矿等不用镐也能拿到
       const mult = match ? [1, 2, 3.5, 6][tier] : 1;
       const slow = !match && def.need >= 1 ? 1.5 : 1;  // 该用工具却徒手: 慢一些
-      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8) * slow) / mult;
+      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.32 : 0.8) * slow) / mult;   // 挖得快一倍多
       this.mining.t += dt;
       wrap.style.display = 'block'; bar.style.width = Math.min(1, this.mining.t / need) * 100 + '%';
       if (this.mining.t >= need) {
@@ -457,7 +496,7 @@ class Game {
           for (const s of [f.inp, f.fuel, f.out]) if (s) this.inv.add(s.item, s.count);
           this.furnaces.delete(fk);
         }
-        this.world.set(hit.x, hit.y, hit.z, B.air);
+        this.world.set(hit.x, hit.y, hit.z, B.air); this.fx.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, def.key);
         this.stats.mined[def.key] = (this.stats.mined[def.key] || 0) + (harvest ? 1 : 0);
         if (harvest && def.keyFor) this.onKeyItem(def.keyFor);
         if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
@@ -466,9 +505,25 @@ class Game {
         this.mining = null; sfx.break();
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
+    if (attacking) { this.mining = null; wrap.style.display = 'none'; }
+    if (this.mouse.left && (attacking || (hit && this.mining))) { if (this.hand.swing < 0.05) this.hand.hit(); }
 
     // 使用 / 放置
     this.placeCooldown -= dt;
+    // 手持 便携工作台 / 便携熔炉: 右键就能用,不用对着方块
+    if (this.mouse.right && this.placeCooldown <= 0) {
+      const hs = this.inv.slots[this.selected], sneakP = p.keys.ShiftLeft || p.keys.ShiftRight;
+      if (hs && ITEMS[hs.item].food && this.health < 20) {
+        this.mouse.right = false; this.placeCooldown = 0.5;
+        this.health = Math.min(20, this.health + ITEMS[hs.item].food); this.inv.takeFrom(this.selected, 1); this.toast('🍖 好吃!生命恢复了'); sfx.beep(); return;
+      }
+      if (hs && ITEMS[hs.item].portable && !sneakP) {
+        this.mouse.right = false; this.placeCooldown = 0.3;
+        if (ITEMS[hs.item].portable === 'table') this.openUI('table');
+        else { if (!this.furnaces.has('portable')) this.furnaces.set('portable', new Furnace()); this.openUI('furnace', 'portable'); }
+        return;
+      }
+    }
     if (this.mouse.right && hit && this.placeCooldown <= 0) {
       this.placeCooldown = 0.22;
       const key = BLOCKS[hit.id].key;
@@ -587,7 +642,7 @@ class Game {
   spaceKey(e) {
     if (this.demo) return;
     const sp = this.space, sh = sp.ship; if (!sh || !sh.alive) return;
-    if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 2; }
+    if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 3; }
     else if (e.code === 'KeyT') {
       if (!sp.target) { this.toast(S.target + ': ' + S.none); return; }
       if (sh.fuel <= 0) { this.toast(S.noFuel); return; }
@@ -632,6 +687,7 @@ class Game {
     this.toast(`${S.checkpointSaved}: ${this.planet.name}`);
   }
   afterArrive() {
+    this.setCockpit(false);
     $('hud').classList.remove('cinema', 'space'); $('space-hud').classList.add('hidden');
     this.restoreSky();
     this.player.setWorld(this.world);
@@ -641,7 +697,7 @@ class Game {
     this.mode = 'pause'; $('pause').classList.remove('hidden');
     this.lockPointer();
   }
-  onShipDeath(reason) { this.showDeath(S.dead[reason] || S.dead.hurt); }
+  onShipDeath(reason) { this.setCockpit(false);  this.showDeath(S.dead[reason] || S.dead.hurt); }
   showDeath(text) {
     this.mode = 'dead'; document.exitPointerLock(); this.mouse.left = this.mouse.right = false;
     $('death-title').textContent = text;
@@ -854,12 +910,12 @@ class Game {
     put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
     put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');
     this.rocketFuel = 80; this.pendingTarget = 'mars';
-    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['coldsuit', 1], ['canister', 6], ['rocket_fuel', 10],
+    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['coldsuit', 1], ['canister', 6], ['iron_sword', 1], ['steak', 4], ['rocket_fuel', 10],
       ['cobble', 64], ['planks', 64], ['table', 1], ['furnace', 1], ['coal', 16], ['iron_ingot', 16], ['glass', 16]];
     for (const [k, n] of give) this.inv.add(k, n);
     const p = this.player;
     p.pos.set(pd.x + 0.5 - 4, pd.y + 1.01, pd.z + 0.5); p.yaw = -Math.PI / 2; p.pitch = 0.3; p.vel.set(0, 0, 0);
-    this.grace = 3;
+    this.grace = 3; this.armor[0] = { item: 'iron_armor', count: 1, dur: 220 };
   }
 
   // ---------- 存档 ----------
@@ -875,7 +931,7 @@ class Game {
       localStorage.setItem('rockets_save_v1', JSON.stringify({
         v: 1, planet: this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
         inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: this.rocketFuel, checkpoint: this.checkpoint,
-        pendingTarget: this.pendingTarget, furnaces: f, worlds, health: this.health,
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, health: this.health, armor: this.armor[0],
       }));
     } catch (e) { /* 存储空间不足时忽略 */ }
   }
@@ -889,10 +945,20 @@ class Game {
     for (const [k, v] of d.furnaces || []) { const f = new Furnace(); Object.assign(f, v); this.furnaces.set(k, f); }
     this.loadPlanet(d.planet || 'earth');
     if (d.pos) { this.player.pos.set(...d.pos); this.player.yaw = d.yaw || 0; this.player.pitch = d.pitch || 0; }
-    this.health = Math.max(4, d.health || 20); this.grace = 3;
+    this.health = Math.max(4, d.health || 20); this.grace = 3; this.armor[0] = d.armor || null;
     this.renderHotbar();
   }
 
+  itemName(k) { return itemName(k); }
+  armorPoints() { const a = this.armor[0]; return a ? (ITEMS[a.item].armor || 0) : 0; }
+  // 受到攻击 (怪物 / 其他玩家): 盔甲会减伤并磨损
+  damagePlayer(dmg, src = '怪物') {
+    if (this.god || this.grace > 0 || this.mode !== 'play') return;
+    const pts = this.armorPoints(), final = dmg * (1 - Math.min(0.6, pts * 0.045));
+    this.health -= final; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + 0.35); sfx.hurt();
+    const a = this.armor[0]; if (a && a.dur !== undefined && --a.dur <= 0) { this.armor[0] = null; this.toast('盔甲坏了!'); }
+    if (this.health <= 0) { this.health = 0; this.showDeath(`你被${src}杀死了…`); }
+  }
   // ---------- 生命值与环境危险 ----------
   updateVitals(dt) {
     const p = this.player, pl = this.planet, inv = this.inv;
@@ -966,17 +1032,16 @@ class Game {
           : `<div class="qtodo">🚀 材料齐了!对发射台右键 → 自动组装</div>`;
       }
     } catch (e) { /* 忽略 */ }
-    box.innerHTML = `<b>${Q.title} — ${this.planet.name}</b><span class="qk"> (Q)</span>` + list.map((q) => {
-      const d = q.done(this.stats);
-      const cls = d ? 'done' : first ? 'cur' : ''; if (!d) first = false;
-      return `<div class="${cls}">${d ? '☑' : '☐'} ${q.text}</div>`;
-    }).join('') + todoLine;
+    const doneN = list.filter((q) => q.done(this.stats)).length;
+    const todo = list.filter((q) => !q.done(this.stats)).slice(0, 4);     // 只显示接下来的 4 个任务,不会占满屏幕
+    box.innerHTML = `<b>${Q.title} — ${this.planet.name}</b><span class=\"qk\"> (Q) 已完成 ${doneN}/${list.length}</span>` + todo.map((q, i) => `<div class=\"${i === 0 ? 'cur' : ''}\">☐ ${q.text}</div>`).join('') + (doneN === list.length ? '<div class=\"done\">☑ 这颗星球的任务都完成了!</div>' : '') + todoLine;
   }
 
   // ---------- 主循环 ----------
   frame() {
     const dt = this.clock.getDelta();
     this.tickAssembly(dt);
+    if (['space', 'ascent', 'descent', 'demowait'].includes(this.mode) && this.hand) this.hand.root.visible = false;
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';
       this.renderer.render(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera);
@@ -988,6 +1053,9 @@ class Game {
       sfx.rocket(this.space.ship ? this.space.ship.thrust * 0.8 : 0);
       this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
       this.space.drawMap();
+      { const sp = this.space, sh = sp.ship, cp = !this.demo && sp.camMode === 0 && sh && sh.alive;
+        if (cp !== !!this.cockpitOn) this.setCockpit(cp);
+        if (cp) { const info = sp.info(); this.setCockpitHud({ items: [['速度', (sh.vel.length() * 36).toFixed(0) + ' km/h'], ['燃料', sh.fuel.toFixed(0) + ' / ' + sh.capacity, sh.fuel < 6], ['机体温度', sh.heat.toFixed(0) + ' %', sh.heat > 60], [info.tb ? info.tb.name : '目标', info.tb ? Math.max(0, info.dist).toFixed(0) + ' m' : '未选择']], power: sh.thrust, shake: sh.thrust * 0.4 }); } }
       this.stars.position.copy(this.camera.position);
       this.renderer.render(this.space.scene, this.space.camera);
       return;
@@ -1003,6 +1071,7 @@ class Game {
     }
     if (this.mode === 'ascent' || this.mode === 'descent') {
       this.cine.update(dt);
+      this.clouds.update(dt, this.planetId === 'earth'); this.fx.update(dt);
       sfx.rocket(this.cine.power || 0);
       this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
       this.stars.position.copy(this.camera.position);
@@ -1019,6 +1088,8 @@ class Game {
       this.player.update(dt, this.planet.gravity);
       this.updateVitals(dt);
       this.handleInteraction(dt);
+      if (this.mobs && !this.demo) this.mobs.update(dt);
+      this.fx.update(dt);
     }
     this._vT = (this._vT || 0) + dt;
     if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this.renderGuide(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
@@ -1029,6 +1100,8 @@ class Game {
     this._mapT += dt; if (this._mapT > 0.25 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
+    { const hs = this.inv.slots[this.selected]; this.hand.update(dt, hs ? hs.item : null, this.third === 0 && ['play', 'pause', 'ui'].includes(this.mode) && !this.cockpitOn, Math.hypot(this.player.vel.x, this.player.vel.z) > 1 && this.player.onGround); }
+    this.clouds.update(dt, this.planetId === 'earth');
     this.model.root.visible = this.third > 0;
     if (this.third > 0) {
       const pl = this.player;

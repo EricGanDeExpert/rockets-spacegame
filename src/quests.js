@@ -15,8 +15,8 @@ export const QUESTS = {
   moon: [
     { text: '登陆月球 (低重力,没有空气!)', done: (s) => !!s.visited.moon },
     { text: '穿上宇航服并带够氧气瓶', done: (s) => (s.crafted.spacesuit || 0) >= 1 },
-    { text: '找到冰 (往下挖到地面下 3–4 格,浅蓝色的矿脉) 并挖 3 块', done: (s) => (s.mined.ice || 0) >= 3 },
-    { text: '用冰电解出氧气瓶', done: (s) => (s.crafted.canister || 0) >= 1 },
+    { text: '(选做) 挖 3 块冰 — 月球和地球地下 3–4 格都有,不用专门跑一趟', done: (s) => (s.mined.ice || 0) >= 3 },
+    { text: '准备氧气瓶 (地球用树叶做,或者 空瓶+冰+电路板)', done: (s) => (s.crafted.canister || 0) >= 1 },
     { text: '收集 8 块月岩', done: (s) => (s.mined.moon_rock || 0) >= 8 },
     { text: '★ 在最大的陨石坑中心找到信标,采集 氦-3 → 解锁火星和金星', done: (s) => !!s.keys.moon },
   ],

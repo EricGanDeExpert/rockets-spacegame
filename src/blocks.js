@@ -251,6 +251,17 @@ export function getAtlas() {
   return atlas;
 }
 
+// 方块的平均颜色 (用于挖掘时的碎屑)
+const colCache = {};
+export function blockColor(key) {
+  if (colCache[key]) return colCache[key];
+  const b = BY_KEY[key]; if (!b || !b.tiles) return 0x888888;
+  const { canvas } = getAtlas(), i = TILE_INDEX[b.tiles[1] || b.tiles[0]];
+  const d = canvas.getContext('2d').getImageData((i % COLS) * TS, Math.floor(i / COLS) * TS, TS, TS).data;
+  let r = 0, g = 0, bl = 0, n = 0; for (let k = 0; k < d.length; k += 4) if (d[k + 3] > 100) { r += d[k]; g += d[k + 1]; bl += d[k + 2]; n++; }
+  return (colCache[key] = n ? ((r / n) << 16) | ((g / n) << 8) | (bl / n) : 0x888888);
+}
+
 // UV 矩形: [u0, v0, u1, v1]
 export function tileUV(key) {
   const i = TILE_INDEX[key];

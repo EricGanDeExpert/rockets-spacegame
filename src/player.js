@@ -47,7 +47,7 @@ export class Player {
     // 水平输入
     const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0);
     const s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
-    let speed = k.ControlLeft || k.ControlRight ? 6.0 : 4.3;
+    let speed = k.ControlLeft || k.ControlRight ? 10.0 : 6.8;   // 走得快一些 (原来 4.3 / 6.0)
     if (swim) speed *= 0.55;
     if (this.fly) speed *= 3;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);

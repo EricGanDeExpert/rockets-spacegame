@@ -80,6 +80,7 @@ export class UIManager {
     if (t === 'fin') return [this.furnace, 'inp'];
     if (t === 'ffuel') return [this.furnace, 'fuel'];
     if (t === 'fout') return [this.furnace, 'out'];
+    if (t === 'arm') return [this.game.armor, 0];
   }
   compatible(t, i) {
     if (t !== 'inv' && t !== 'craft') return false;
@@ -101,6 +102,7 @@ export class UIManager {
     else if (t === 'fout') this.takeOnly(this.furnace, 'out');
     else {
       const [arr, k] = this.ref(t, i);
+      if (t === 'arm' && this.cursor && !ITEMS[this.cursor.item].armor) return;
       if (t === 'ffuel' && this.cursor && !ITEMS[this.cursor.item].fuel) return;
       if (t === 'fin' && this.cursor && !SMELT[this.cursor.item]) return;
       this.click(arr, k, right);
@@ -281,7 +283,7 @@ export class UIManager {
     if (this.cw) {
       let g = '';
       for (let y = 0; y < this.cw; y++) { g += '<div class="row">'; for (let x = 0; x < this.cw; x++) g += this.slotHTML('craft', y * this.cw + x, this.grid[y * this.cw + x]); g += '</div>'; }
-      top = `<div class="craftbox"><div class="grid">${g}</div><div class="arrow">➜</div>${this.slotHTML('out', 0, this.out, 'big')}</div>`;
+      top = `<div class="craftbox"><div class="armbox"><small>盔甲</small>${this.slotHTML('arm', 0, this.game.armor[0])}<small>防御 ${this.game.armorPoints()}</small></div><div class="grid">${g}</div><div class="arrow">➜</div>${this.slotHTML('out', 0, this.out, 'big')}</div>`;
     } else if (f) {
       const flame = f.burnMax ? Math.max(0, f.burn / f.burnMax) : 0, prog = f.prog / SMELT_TIME;
       top = `<div class="craftbox furn"><div class="col">${this.slotHTML('fin', 0, f.inp)}<div class="flame"><i style="height:${flame * 100}%"></i></div>${this.slotHTML('ffuel', 0, f.fuel)}</div>

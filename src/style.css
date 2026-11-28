@@ -196,6 +196,17 @@ button.big.demo:hover { background: #ea6540; }
 #menu { padding-top: 24px; padding-bottom: 24px; }
 @media (max-height: 760px) { #menu h1 { font-size: 44px; } #menu p { margin-bottom: 14px; } #controls { display: none; } button.big { padding: 10px 34px; font-size: 19px; } }
 
+/* ---- 驾驶舱 (第一人称) ---- */
+#cockpit { position: fixed; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
+#cp-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+#cp-glow { position: absolute; left: -10%; right: -10%; bottom: -20%; height: 70%; background: radial-gradient(ellipse at 50% 100%, rgba(255,150,40,.85), rgba(255,90,20,.35) 40%, rgba(255,60,0,0) 70%); opacity: 0; mix-blend-mode: screen; }
+#cp-dash { position: absolute; left: 12%; right: 12%; bottom: 2.2%; height: 17%; display: flex; gap: 2%; align-items: stretch; justify-content: center; }
+#cp-dash .gg { flex: 1; max-width: 22%; background: linear-gradient(#0c1119, #141c2a); border: 2px solid #56688a; border-radius: 6px; padding: 5px 8px; font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: #9fe8ff; display: flex; flex-direction: column; justify-content: center; text-shadow: 0 0 8px #3ad; }
+#cp-dash .gg small { font-size: clamp(9px, 1.1vw, 13px); color: #7a93b5; text-shadow: none; letter-spacing: 1px; }
+#cp-dash .gg b { font-size: clamp(16px, 2.4vw, 30px); font-weight: 600; }
+#cp-dash .gg.warn b { color: #ff7a5a; text-shadow: 0 0 10px #f52; }
+#hud.cinema #quests, #hud.cinema #guide, #hud.cinema #help-btn { display: none; }
+
 /* ---- 暂停菜单 ---- */
 #pause { cursor: default; font-size: 18px; }
 #pause h2 { font-size: 40px; margin: 0 0 14px; text-shadow: 0 3px 0 #000a; }
@@ -227,3 +238,6 @@ button.big.demo:hover { background: #ea6540; }
 
 #launch .gear { margin-top: 8px; padding: 8px 10px; background: #fff3d6; border: 2px solid #c9a227; font-size: 14px; line-height: 1.55; color: #222; }
 #launch .gear .ok { color: #1c7a1c; } #launch .gear .bad { color: #b02020; } #launch .gear .warn { color: #a66a00; }
+
+.armbox { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-right: 10px; }
+.armbox small { font-size: 12px; color: #444; }
