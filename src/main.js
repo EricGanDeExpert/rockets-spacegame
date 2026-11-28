@@ -13,7 +13,7 @@ import { PlayerModel, paintSkin, canvasFromImage, loadSkinSettings, loadCustomPn
 import { Creator } from './creator.js';
 import { Space, BODIES } from './space.js';
 import { Cinematic } from './flight.js';
-import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost } from './rocket.js';
+import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_KEYS } from './rocket.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -126,6 +126,7 @@ class Game {
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
     $('btn-start').onclick = () => this.start(false);
+    $('btn-quick').textContent = T.quick; $('btn-quick').onclick = () => this.start(false, true);
     $('btn-continue').textContent = T.cont;
     if (this.hasSave()) $('btn-continue').classList.remove('hidden');
     $('btn-continue').onclick = () => this.start(true);
@@ -157,6 +158,7 @@ class Game {
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
       if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
+      if (e.code === 'KeyL' && this.hit && ROCKET_KEYS.has(BLOCKS[this.hit.id].key)) { e.preventDefault(); this.openLaunch(this.hit); return; }
       if (e.code === 'KeyQ') { this.showQuests = !this.showQuests; this.renderQuests(); }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
       if (e.code === 'F5') { e.preventDefault(); this.third = (this.third + 1) % 3; }
@@ -212,19 +214,20 @@ class Game {
     }
   }
 
-  toast(text) {
+  toast(text, ms = 1600) {
     const t = $('toast'); t.textContent = text; t.style.opacity = 1;
-    clearTimeout(this._tt); this._tt = setTimeout(() => (t.style.opacity = 0), 1600);
+    clearTimeout(this._tt); this._tt = setTimeout(() => (t.style.opacity = 0), ms);
   }
 
-  async start(cont = false) {
+  async start(cont = false, quick = false) {
     sfx.init();
     if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
-    else if (this.hasSave() && !this._confirmNew) {
+    else if (!quick && this.hasSave() && !this._confirmNew) {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
       setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
     }
-    if (!cont) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
+    if (quick) this.noSave = true;
+    if (!cont && !quick) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
     $('loading-text').textContent = T.loading;
@@ -239,11 +242,12 @@ class Game {
     });
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
-    if (!cont && new URLSearchParams(location.search).has('creative')) {
+    if (quick) this.setupQuick();
+    if (!cont && !quick && new URLSearchParams(location.search).has('creative')) {
       for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
-    this.toast(cont ? T.hint.cont : T.hint.start);
+    this.toast(quick ? T.hint.quick : cont ? T.hint.cont : T.hint.start, quick ? 7000 : 1600);
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
     this.lockPointer();
@@ -481,9 +485,27 @@ class Game {
     $('space-hud').innerHTML = h;
   }
 
+  // ---------- 快速试飞: 现成的火箭 ----------
+  setupQuick() {
+    const w = this.world, pd = w.pad;
+    const put = (dx, dy, dz, key) => w.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]);
+    for (const dx of [-1, 0, 1]) put(dx, 1, 0, 'engine');
+    put(0, 2, 0, 'fuel_tank'); put(0, 3, 0, 'fuel_tank'); put(0, 4, 0, 'oxy_tank'); put(0, 5, 0, 'oxy_tank');
+    put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
+    put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');
+    this.rocketFuel = 80; this.pendingTarget = 'mars';
+    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['canister', 6], ['rocket_fuel', 10],
+      ['cobble', 64], ['planks', 64], ['table', 1], ['furnace', 1], ['coal', 16], ['iron_ingot', 16], ['glass', 16]];
+    for (const [k, n] of give) this.inv.add(k, n);
+    const p = this.player;
+    p.pos.set(pd.x + 0.5 - 6, pd.y + 1.01, pd.z + 0.5); p.yaw = -Math.PI / 2; p.pitch = 0.3; p.vel.set(0, 0, 0);
+    this.grace = 3;
+  }
+
   // ---------- 存档 ----------
   hasSave() { try { return !!localStorage.getItem('rockets_save_v1'); } catch (e) { return false; } }
   save() {
+    if (this.noSave) return;
     if (!['play', 'pause', 'ui'].includes(this.mode) || !this.player) return;
     try {
       const worlds = { ...this.pendingMods };
