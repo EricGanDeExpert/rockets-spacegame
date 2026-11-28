@@ -6,9 +6,9 @@ export const QUESTS = {
     { text: '制作石镐 (圆石 + 木棍)', done: (s) => (s.crafted.stone_pickaxe || 0) >= 1 },
     { text: '挖到铁矿和铜矿', done: (s) => (s.mined.iron_ore || 0) >= 3 && (s.mined.copper_ore || 0) >= 2 },
     { text: '用熔炉炼出 6 个铁锭', done: (s) => (s.smelted.iron_ingot || 0) >= 6 },
-    { text: '制作火箭引擎和燃料箱', done: (s) => (s.crafted.engine || 0) >= 1 && (s.crafted.fuel_tank || 0) >= 1 },
+    { text: '制作火箭引擎和燃料箱 (或者直接收集材料,让发射台自动组装)', done: (s) => ((s.crafted.engine || 0) >= 1 && (s.crafted.fuel_tank || 0) >= 1) || (s.assembled || 0) >= 1 },
     { text: '炼制火箭燃料 (在熔炉里烧煤炭: 上格煤炭,下格也放煤炭当燃料,约 4 秒)', done: (s) => (s.smelted.rocket_fuel || 0) >= 2 },
-    { text: '在发射台搭好火箭并发射 (发射台=出生点往东 6 格的黑黄条纹地面)', done: (s) => s.launched >= 1 },
+    { text: '在发射台搭好火箭并发射 (发射台=出生点往东 6 格的黑黄条纹地面。也可以收集材料后对发射台右键 → 自动组装)', done: (s) => s.launched >= 1 },
   ],
   moon: [
     { text: '登陆月球 (低重力,没有空气!)', done: (s) => !!s.visited.moon },

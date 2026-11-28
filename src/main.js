@@ -3,6 +3,7 @@ import { T, UI, R, S, V, Q } from './zh.js';
 import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
 import { HELP } from './help.js';
+import { PLANS, materialsFor } from './rocketplans.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -220,6 +221,7 @@ class Game {
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
       if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
+      if (e.code === 'KeyL' && this.hit && BLOCKS[this.hit.id].key === 'pad') { e.preventDefault(); this.openAssembly(); return; }
       if (e.code === 'KeyL' && this.hit && ROCKET_KEYS.has(BLOCKS[this.hit.id].key)) { e.preventDefault(); this.openLaunch(this.hit); return; }
       if (e.code === 'KeyQ') { this.showQuests = !this.showQuests; this.renderQuests(); }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
@@ -344,7 +346,7 @@ class Game {
   }
   closeUI() {
     this.ui.hide(); this.renderHotbar();
-    $('launch').classList.add('hidden'); this.scan = null; this.save();
+    $('launch').classList.add('hidden'); $('assembly').classList.add('hidden'); this.scan = null; this.save();
     if (this.noLock) { this.mode = 'play'; return; }
     this.mode = 'pause';
     this.lockPointer();
@@ -481,6 +483,7 @@ class Game {
         }
         return;
       }
+      if (!sneak && key === 'pad') { this.mouse.right = false; this.openAssembly(); return; }
       if (!sneak && key === 'cockpit') { this.mouse.right = false; this.openLaunch(hit); return; }
       const slot = this.inv.slots[this.selected];
       if (slot && ITEMS[slot.item].block !== undefined) {
@@ -725,6 +728,64 @@ class Game {
     }
   }
 
+  // ---------- 自动组装: 收集齐材料,火箭自己造好 ----------
+  openAssembly() {
+    this.planSel = this.planSel || 'basic';
+    this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock();
+    this.renderAssembly();
+    $('assembly').classList.remove('hidden');
+  }
+  rocketOnPad() {
+    const pd = this.world.pad;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 14; dy++) if (ROCKET_KEYS.has(BLOCKS[this.world.get(pd.x + dx, pd.y + dy, pd.z + dz)].key)) return true;
+    return false;
+  }
+  renderAssembly() {
+    const plan = PLANS.find((q) => q.id === this.planSel) || PLANS[0], mats = materialsFor(plan);
+    const have = (k) => this.inv.count(k);
+    const ready = Object.entries(mats).every(([k, n]) => have(k) >= n);
+    const busy = !!this.assembly, onPad = this.rocketOnPad();
+    const gm = Math.max(1, this.planet.gravity);
+    const rows = Object.entries(mats).map(([k, n]) => `<div class="ing ${have(k) >= n ? 'ok' : 'bad'}" data-hk="${k}"><img src="${itemIcon(k)}" alt=""> ${itemName(k)} <span>${Math.min(have(k), 9999)} / ${n}</span></div>`).join('');
+    const missing = Object.entries(mats).filter(([k, n]) => have(k) < n).map(([k, n]) => `${itemName(k)} 还差 ${n - have(k)}`).join('、');
+    $('assembly').innerHTML = `<div class="panel"><h3>🚀 火箭自动组装<button class="hlink" data-help="build">❓ 怎么用</button></h3>
+      <p style="margin:0 0 8px;font-size:14px;color:#333">选一种火箭,<b>收集齐下面的材料</b>,点按钮,火箭就会<b>自己在发射台上造好</b> — 不用自己搭。</p>
+      <div class="btnrow">${PLANS.map((q) => `<button class="plan ${q.id === plan.id ? 'sel' : ''}" data-plan="${q.id}">${q.name}</button>`).join('')}</div>
+      <div style="margin:8px 0;font-size:14px"><b>${plan.name}</b> · ${plan.goes}<br><span style="color:#444">${plan.desc}</span></div>
+      <div class="stats"><span>引擎 ${plan.layout.filter((c) => c[3] === 'engine').length}</span><span>燃料箱 ${plan.layout.filter((c) => c[3] === 'fuel_tank').length}</span><span>氧气罐 ${plan.layout.filter((c) => c[3] === 'oxy_tank').length}</span><span>总块数 ${plan.layout.length}</span></div>
+      <div style="font-size:13px;color:#555;margin:2px 0 6px">需要的材料 (红色 = 还不够,点名字看怎么获得):</div><div class="matlist">${rows}</div>
+      ${ready ? '' : `<div style="font-size:13px;color:#a02020;margin-top:6px">还缺: ${missing}</div>`}
+      ${onPad ? '<div style="font-size:13px;color:#a02020;margin-top:6px">发射台上已经有一艘火箭了 (看着它按 L 打开控制台)。</div>' : ''}
+      ${busy ? '<div style="font-size:13px;color:#1c7a1c;margin-top:6px">正在组装中…</div>' : ''}
+      ${plan.layout.filter((c) => c[3] === 'engine').length * 6 < plan.layout.length * gm ? `<div style="font-size:13px;color:#a02020;margin-top:6px">⚠ 这艘火箭在${this.planet.name} (重力 ×${gm}) 上飞不起来,要选引擎更多的。</div>` : ''}
+      <div class="btnrow"><button id="as-go" class="go" ${ready && !onPad && !busy ? '' : 'disabled'}>🔧 自动组装!</button><button id="as-close">关闭</button></div></div>`;
+    $('assembly').querySelectorAll('.plan').forEach((b) => (b.onclick = () => { this.planSel = b.dataset.plan; this.renderAssembly(); }));
+    $('assembly').querySelectorAll('[data-hk]').forEach((e) => (e.onclick = () => this.openHelp('blocks')));
+    $('as-close').onclick = () => this.closeUI();
+    $('as-go').onclick = () => this.doAssemble(plan, mats);
+  }
+  doAssemble(plan, mats) {
+    if (!Object.entries(mats).every(([k, n]) => this.inv.count(k) >= n) || this.rocketOnPad() || this.assembly) return;
+    for (const [k, n] of Object.entries(mats)) this.inv.remove(k, n);
+    const cells = [...plan.layout].sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[2] - b[2]);
+    this.assembly = { cells, i: 0, t: 0 };
+    this.stats.assembled = (this.stats.assembled || 0) + 1;
+    this.closeUI(); this.renderHotbar();
+    this.toast('🔧 开始组装火箭…', 3000);
+  }
+  tickAssembly(dt) {
+    const a = this.assembly; if (!a) return;
+    a.t += dt;
+    const pd = this.world.pad;
+    while (a.t > 0.16 && a.i < a.cells.length) {
+      a.t -= 0.16;
+      const [dx, dy, dz, key] = a.cells[a.i++];
+      this.world.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]); sfx.place();
+    }
+    if (a.i >= a.cells.length) { this.assembly = null; this.toast('✅ 火箭组装完成! 看着火箭按 L 打开控制台,加燃料后就能发射', 7000); sfx.beep(); this.save(); }
+  }
+
   // ---------- 快速试飞: 现成的火箭 ----------
   buildQuickRocket() {
     const w = this.world, pd = w.pad;
@@ -855,6 +916,7 @@ class Game {
   // ---------- 主循环 ----------
   frame() {
     const dt = this.clock.getDelta();
+    this.tickAssembly(dt);
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';
       this.renderer.render(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera);

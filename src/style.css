@@ -204,3 +204,16 @@ button.big.demo:hover { background: #ea6540; }
 
 .bk { position: relative; }
 .bk .fb { position: absolute; left: -2px; bottom: -4px; font-size: 12px; pointer-events: none; }
+
+/* ---- 火箭自动组装 ---- */
+#assembly { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 10px; }
+#assembly .panel { min-width: 460px; max-width: 94vw; max-height: 94vh; overflow-y: auto; }
+#assembly .btnrow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#assembly button { font: inherit; font-size: 16px; padding: 8px 16px; cursor: pointer; border: 2px solid #222; background: #8b8b8b; color: #111; }
+#assembly button:hover:not(:disabled) { background: #a9a9a9; }
+#assembly button:disabled { opacity: .45; cursor: not-allowed; }
+#assembly button.go { background: #d9532f; color: #fff; font-weight: bold; }
+#assembly button.plan.sel { background: #6fe06f; }
+#assembly .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 16px; font-size: 14px; justify-content: start; }
+#assembly .matlist { background: #0000000d; padding: 6px 10px; }
+#assembly .ing { cursor: pointer; }
