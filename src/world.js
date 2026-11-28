@@ -32,7 +32,7 @@ export class World {
     if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return false;
     const cx = x >> 4, cz = z >> 4;
     this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
-    if (!this.generating) this.mods.set((x * this.sizeZ + z) * H + y, id);
+    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); if (this.onEdit) this.onEdit(x, y, z, id); }
     if (this.onDirty) {
       this.onDirty(cx, cz);
       if ((x & 15) === 0) this.onDirty(cx - 1, cz);

@@ -6,6 +6,7 @@ import { HELP } from './help.js';
 import { PLANS, materialsFor } from './rocketplans.js';
 import { MobManager } from './mobs.js';
 import { Effects, Hand, Clouds } from './fx.js';
+import { Net } from './net.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -109,7 +110,8 @@ class Game {
 
   // ---------- 角色外观 ----------
   initSkin() {
-    this.model = new PlayerModel(paintSkin(loadSkinSettings()));
+    this.skinOpts = loadSkinSettings();
+    this.model = new PlayerModel(paintSkin(this.skinOpts));
     this.model.root.visible = false;
     this.scene.add(this.model.root);
     const png = loadCustomPng();
@@ -145,6 +147,7 @@ class Game {
       this.worlds[id] = w;
     }
     this.world = this.worlds[id];
+    this.world.onEdit = (x, y, z, bid) => { if (this.net) this.net.queueBlock(id, x, y, z, bid); };
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
     this.restoreSky();
@@ -180,6 +183,12 @@ class Game {
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
     $('btn-start').onclick = () => this.start(false);
+    $('btn-mp').onclick = () => this.openMp();
+    $('mp-back').onclick = () => { $('mp').classList.add('hidden'); $('menu').classList.remove('hidden'); };
+    $('mp-join').onclick = () => this.joinRoom();
+    $('mp-rand').onclick = () => { $('mp-room').value = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join(''); };
+    $('chatbox').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.closeChat(true); } else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(false); } });
+    $('p-pvp').onclick = () => { if (this.net) { this.net.pvp = !this.net.pvp; this.net.hello(false); this.updateMpBadge(); } };
     $('btn-help').onclick = () => this.openHelp('basic');
     $('help-btn').onclick = () => this.openHelp(this.helpTopicFor());
     $('help-x').onclick = () => this.closeHelp();
@@ -190,7 +199,7 @@ class Game {
     $('btn-continue').textContent = T.cont;
     if (this.hasSave()) $('btn-continue').classList.remove('hidden');
     $('btn-continue').onclick = () => this.start(true);
-    addEventListener('beforeunload', () => this.save());
+    addEventListener('beforeunload', () => { this.save(); if (this.net) this.net.close(); });
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     $('p-resume').addEventListener('mousedown', (e) => { e.preventDefault(); this.resumeFromPause(e.button); });
     $('p-save').onclick = () => {
@@ -210,7 +219,12 @@ class Game {
       else if (this.mode === 'play' && !this.helpOpen) { this.mode = 'pause'; $('pause').classList.remove('hidden'); this.mouse.left = this.mouse.right = false; }
     });
     addEventListener('keydown', (e) => {
-      if (e.repeat && e.code !== 'KeyW') { /* 忽略重复 */ }
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {      // 在输入框里打字: 不触发游戏快捷键
+        if (e.code === 'Escape') { if (this.helpOpen) this.closeHelp(); else if (this.chatOpen) this.closeChat(false); }
+        return;
+      }
+      if (e.code === 'Enter' && this.net && this.mode === 'play') { e.preventDefault(); this.openChat(); return; }
       this.player.keys[e.code] = true;
       if (this.helpOpen) { if (e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') { e.preventDefault(); this.closeHelp(); } return; }
       if ((e.code === 'KeyH' || e.code === 'F1') && ['play', 'pause', 'ui', 'space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); this.openHelp(this.helpTopicFor()); return; }
@@ -218,6 +232,7 @@ class Game {
         if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
         return;
       }
+      if ((e.code === 'F5' || e.code === 'Tab') && ['ascent', 'descent'].includes(this.mode) && !this.demo) { e.preventDefault(); this.cine.toggleView(); return; }
       if (e.code === 'Escape') {
         if (this.demo) { location.reload(); return; }
         if (this.mode === 'pause' && !$('pause').classList.contains('hidden')) { e.preventDefault(); this.resumeFromPause(0); return; }
@@ -263,10 +278,11 @@ class Game {
     const need = (UNLOCK[id] || []).filter((p) => !(this.stats.keys && this.stats.keys[p]));
     return need.map((p) => PLANETS[p].name).join('、') || '—';
   }
-  onKeyItem(planetId) {
+  onKeyItem(planetId, fromNet = false) {
     if (!this.stats.keys) this.stats.keys = {};
     if (this.stats.keys[planetId]) return;
     this.stats.keys[planetId] = true;
+    if (this.net && !fromNet) this.net.sendKey(planetId);
     const nxt = ORDER.filter((q) => (UNLOCK[q] || []).includes(planetId));
     const opened = nxt.filter((q) => this.isUnlocked(q)).map((q) => PLANETS[q].name);
     const waiting = nxt.filter((q) => !this.isUnlocked(q)).map((q) => `${PLANETS[q].name} (还需完成 ${this.lockReason(q)})`);
@@ -301,6 +317,64 @@ class Game {
       this.mode = 'pause'; this.lockPointer();
       setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 250);
     }
+  }
+
+  // ---------- 联机 ----------
+  openMp() {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem('rockets_mp') || '{}'); } catch (e) { /* 忽略 */ }
+    $('mp-name').value = saved.name || ('玩家' + Math.floor(Math.random() * 900 + 100));
+    $('mp-room').value = saved.room || ''; $('mp-mode').value = saved.mode || 'coop'; $('mp-kind').value = saved.kind || 'online';
+    $('mp-url').value = saved.url || ''; $('mp-key').value = saved.key || ''; $('mp-msg').textContent = '';
+    $('menu').classList.add('hidden'); $('mp').classList.remove('hidden');
+  }
+  async joinRoom() {
+    const name = $('mp-name').value.trim() || '玩家', kind = $('mp-kind').value, mode = $('mp-mode').value;
+    let room = $('mp-room').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!room) { room = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join(''); $('mp-room').value = room; }
+    try { localStorage.setItem('rockets_mp', JSON.stringify({ name, room, mode, kind, url: $('mp-url').value.trim(), key: $('mp-key').value.trim() })); } catch (e) { /* 忽略 */ }
+    $('mp-msg').textContent = '正在连接…'; $('mp-join').disabled = true;
+    try {
+      const net = new Net(this, { kind, room, name, pvp: mode === 'pvp', url: $('mp-url').value.trim(), key: $('mp-key').value.trim() });
+      await net.connect();
+      this.net = net;
+    } catch (e) {
+      $('mp-msg').textContent = '连不上: ' + (e && e.message ? e.message : e) + (kind === 'online' ? ' — 可以先选“本机测试”试试。' : '');
+      $('mp-join').disabled = false; return;
+    }
+    $('mp-join').disabled = false; $('mp').classList.add('hidden');
+    await this.start(false, false, true);
+    this.net.announce();
+    this.chatLine('', `已加入房间 ${room} (${mode === 'pvp' ? '对战' : '合作'}模式)。把房间号告诉朋友。按 Enter 聊天`, true);
+  }
+  chatLine(name, text, sys = false) {
+    const log = $('chatlog'); if (!log) return;
+    const d = document.createElement('div'); if (sys) d.className = 'sys';
+    d.textContent = sys ? text : `${name}: ${text}`; log.appendChild(d);
+    while (log.children.length > 8) log.removeChild(log.firstChild);
+    setTimeout(() => { if (d.parentNode && !this.chatOpen) d.remove(); }, 14500);
+  }
+  openChat() {
+    if (!this.net || this.mode !== 'play') return;
+    this.chatOpen = true; this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock(); $('chat').classList.add('open');
+    const box = $('chatbox'); box.classList.remove('hidden'); box.value = ''; setTimeout(() => box.focus(), 30);
+  }
+  closeChat(send) {
+    const box = $('chatbox'), text = box.value.trim();
+    if (send && text && this.net) { this.net.sendChat(text); this.chatLine(this.net.name, text); }
+    box.classList.add('hidden'); box.blur(); $('chat').classList.remove('open'); this.chatOpen = false;
+    if (this.noLock) { this.mode = 'play'; return; }
+    this.mode = 'pause'; this.lockPointer();
+    setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
+  }
+  updateMpBadge() {
+    const b = $('mp-badge'); if (!b || !this.net) return;
+    const n = this.net.peers.size + 1;
+    const txt = `👥 房间 ${this.net.room} · ${n} 人 · ${this.net.pvp ? '⚔ 对战' : '🤝 合作'}`;
+    if (b.textContent !== txt) b.textContent = txt; b.classList.remove('hidden');
+    const list = [`<b>${this.net.name}</b> (你) — ${PLANETS[this.planetId].name}`, ...[...this.net.peers.values()].map((p) => `${p.name} — ${PLANETS[p.planet] ? PLANETS[p.planet].name : ''}${p.pvp ? ' ⚔' : ''}`)].join('<br>');
+    if (this._plist !== list) { this._plist = list; $('p-players').innerHTML = '房间成员:<br>' + list; }
+    $('p-pvp').classList.remove('hidden'); $('p-pvp').textContent = this.net.pvp ? '⚔ 对战: 开 (点这里关闭)' : '🤝 合作: 对战已关 (点这里开启对战)';
   }
 
   // ---------- 驾驶舱第一人称 ----------
@@ -393,15 +467,16 @@ class Game {
     clearTimeout(this._tt); this._tt = setTimeout(() => (t.style.opacity = 0), ms);
   }
 
-  async start(cont = false, quick = false) {
+  async start(cont = false, quick = false, mp = false) {
     sfx.init();
     if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
-    else if (!quick && this.hasSave() && !this._confirmNew) {
+    else if (!quick && !mp && this.hasSave() && !this._confirmNew) {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
       setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
     }
     if (quick) { this.noSave = true; this.quickGuide = true; this.unlockAll = true; }
-    if (!cont && !quick) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
+    if (mp) this.noSave = true;                // 联机时不覆盖你的单人存档
+    if (!cont && !quick && !mp) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
     $('loading-text').textContent = T.loading;
@@ -417,7 +492,7 @@ class Game {
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (quick) this.setupQuick();
-    if (!cont && !quick && new URLSearchParams(location.search).has('creative')) {
+    if (!cont && !quick && !mp && new URLSearchParams(location.search).has('creative')) {
       for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
@@ -456,18 +531,25 @@ class Game {
     }
     if (hit) this.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
 
-    // 攻击生物 (对着怪物按左键)
+    // 攻击生物 / 其他玩家 (对着它们按左键)
     this.attackCd = Math.max(0, this.attackCd - dt);
     let attacking = false;
-    if (this.mouse.left && this.mobs && this.mobs.list.length) {
+    if (this.mouse.left && ((this.mobs && this.mobs.list.length) || this.net)) {
       const eye = p.eye, dirv = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(p.pitch, p.yaw, 0, 'YXZ'));
-      const mt = this.mobs.pick(eye, dirv, 3.8);
+      const mt = this.mobs ? this.mobs.pick(eye, dirv, 3.8) : null, pt = this.net ? this.net.pick(eye, dirv, 3.8) : null;
       const bd = hit ? Math.hypot(hit.x + 0.5 - eye.x, hit.y + 0.5 - eye.y, hit.z + 0.5 - eye.z) - 0.5 : 99;
-      if (mt && mt.dist < bd) {
+      const held = this.inv.slots[this.selected], hi = held && ITEMS[held.item].dmg ? ITEMS[held.item] : null;
+      if (pt && pt.dist < bd && (!mt || pt.dist < mt.dist)) {
+        attacking = true;
+        if (this.attackCd <= 0) {
+          this.attackCd = 0.5; this.hand.hit(); sfx.break();
+          if (this.net.pvp && pt.peer.pvp) { this.net.sendHit(pt.peer.id, hi ? hi.dmg : 1.5); if (hi) this.inv.damage(this.selected, 1); }
+          else this.toast(this.net.pvp ? '对方没有开对战' : '现在是合作模式,不能攻击队友 (暂停菜单里可以开对战)', 1800);
+        }
+      } else if (mt && mt.dist < bd) {
         attacking = true;
         if (this.attackCd <= 0) {
           this.attackCd = 0.5;
-          const held = this.inv.slots[this.selected], hi = held && ITEMS[held.item].dmg ? ITEMS[held.item] : null;
           this.mobs.hit(mt.mob, hi ? hi.dmg : 1.5, p.pos); sfx.break();
           if (hi) this.inv.damage(this.selected, 1);
         }
@@ -642,7 +724,7 @@ class Game {
   spaceKey(e) {
     if (this.demo) return;
     const sp = this.space, sh = sp.ship; if (!sh || !sh.alive) return;
-    if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 3; }
+    if (e.code === 'Tab' || e.code === 'F5') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 3; this.toast(['视角: 驾驶舱 (第一人称)', '视角: 第三人称', '视角: 俯视'][sp.camMode], 1500); }
     else if (e.code === 'KeyT') {
       if (!sp.target) { this.toast(S.target + ': ' + S.none); return; }
       if (sh.fuel <= 0) { this.toast(S.noFuel); return; }
@@ -957,7 +1039,7 @@ class Game {
     const pts = this.armorPoints(), final = dmg * (1 - Math.min(0.6, pts * 0.045));
     this.health -= final; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + 0.35); sfx.hurt();
     const a = this.armor[0]; if (a && a.dur !== undefined && --a.dur <= 0) { this.armor[0] = null; this.toast('盔甲坏了!'); }
-    if (this.health <= 0) { this.health = 0; this.showDeath(`你被${src}杀死了…`); }
+    if (this.health <= 0) { this.health = 0; if (this.net) this.net.onDeath(); this.showDeath(`你被${src}杀死了…`); }
   }
   // ---------- 生命值与环境危险 ----------
   updateVitals(dt) {
@@ -1041,6 +1123,7 @@ class Game {
   frame() {
     const dt = this.clock.getDelta();
     this.tickAssembly(dt);
+    if (this.net) this.net.update(dt);
     if (['space', 'ascent', 'descent', 'demowait'].includes(this.mode) && this.hand) this.hand.root.visible = false;
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';

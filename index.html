@@ -20,6 +20,8 @@
   <div id="tgt"></div>
   <div id="guide"></div>
   <div id="caption"></div>
+  <div id="mp-badge" class="hidden"></div>
+  <div id="chat"><div id="chatlog"></div><input id="chatbox" class="hidden" maxlength="120" placeholder="输入消息,按 Enter 发送,Esc 取消" autocomplete="off"></div>
   <button id="demo-exit" class="hidden">✕ 退出演示</button>
   <button id="help-btn">❓ 手册 (H)</button>
   <canvas id="minimap" width="220" height="220"></canvas>
@@ -38,6 +40,7 @@
     <path fill="none" stroke="#ffffff22" stroke-width="2" d="M250 140 L1350 140"/>
   </svg>
   <div id="cp-glow"></div>
+  <div id="cp-hint">F5 / Tab 切换视角</div>
   <div id="cp-dash"></div>
 </div>
 <div id="hurt"></div>
@@ -54,9 +57,22 @@
   <button id="btn-start" class="big"></button>
   <button id="btn-demo" class="big demo"></button>
   <button id="btn-help" class="big alt">📖 玩法手册</button>
+  <button id="btn-mp" class="big mpb">🌐 联机游戏 (和朋友一起)</button>
   <button id="btn-quick" class="big alt"></button>
   <button id="btn-character" class="big alt">自定义角色</button>
   <ul id="controls"></ul>
+</div>
+<div id="mp" class="screen hidden">
+  <h2>🌐 联机游戏</h2>
+  <div class="mpform">
+    <label>昵称 <input id="mp-name" maxlength="12" autocomplete="off"></label>
+    <label>房间号 <input id="mp-room" maxlength="8" placeholder="和朋友约好同一个,比如 ABCD" autocomplete="off"> <button id="mp-rand" class="sm" type="button">随机</button></label>
+    <label>模式 <select id="mp-mode"><option value="coop">合作 — 队友,不能互相伤害,一起探索</option><option value="pvp">对战 — 可以互相攻击 (生存对战)</option></select></label>
+    <label>服务器 <select id="mp-kind"><option value="online">在线 — 可以和远处的朋友一起玩</option><option value="local">本机测试 — 同一个浏览器开两个窗口</option></select></label>
+    <details id="mp-adv"><summary>高级: 自己填写在线服务器 (Supabase)</summary><label>URL <input id="mp-url" placeholder="https://xxxx.supabase.co" autocomplete="off"></label><label>Key <input id="mp-key" placeholder="anon / publishable key" autocomplete="off"></label></details>
+    <div id="mp-msg"></div>
+  </div>
+  <div><button id="mp-join" class="big">进入房间</button><button id="mp-back" class="big alt">返回</button></div>
 </div>
 <div id="creator" class="screen hidden">
   <h2>自定义角色</h2>
@@ -80,7 +96,9 @@
   <button id="p-save" class="big alt">💾 保存进度</button>
   <button id="p-help" class="big alt">📖 玩法手册</button>
   <button id="p-menu" class="big alt">🏠 保存并回到主菜单</button>
+  <button id="p-pvp" class="big alt hidden">⚔ 对战: 关</button>
   <button id="p-new" class="big demo">🌍 新建世界</button>
+  <div id="p-players"></div>
   <div class="sub">按 Esc 也可以继续 · 此时鼠标是自由的,可以点按钮</div>
 </div>
 

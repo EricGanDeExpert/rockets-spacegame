@@ -28,7 +28,7 @@ export class Creator {
     if (this.png) { const img = new Image(); img.onload = () => { this.customCanvas = canvasFromImage(img); this.refresh(); }; img.src = this.png; }
     $('btn-character').onclick = () => this.open();
     $('cr-back').onclick = () => this.close();
-    $('cr-save').onclick = () => { saveSkin(this.opts, this.png); this.game.applySkin(this.currentCanvas()); this.close(); };
+    $('cr-save').onclick = () => { saveSkin(this.opts, this.png); this.game.skinOpts = { ...this.opts }; this.game.applySkin(this.currentCanvas()); this.close(); };
     $('cr-random').onclick = () => this.randomize();
     $('cr-default').onclick = () => { this.opts = { ...DEFAULT_SKIN }; this.png = null; this.customCanvas = null; this.buildControls(); this.refresh(); };
     $('cr-file').onchange = (e) => this.upload(e.target.files[0]);

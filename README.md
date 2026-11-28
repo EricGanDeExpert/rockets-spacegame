@@ -45,6 +45,11 @@ npm run dev      # 浏览器打开终端里显示的地址
 
 **角色:** 主菜单 → "自定义角色":颜色、发型、眼镜、帽子,或上传标准 Minecraft 64×64 皮肤 PNG。
 
+## 联机 (和朋友一起)
+主菜单 → 🌐 联机游戏 → 输入昵称和房间号。合作 / 对战两种模式,共享建造、聊天、队伍进度。
+- 在线联机使用 **Supabase Realtime** (广播频道,不需要建表)。需要在 `src/netconfig.js` 填入项目的 URL 和 publishable key,或者在联机界面“高级”里手动填写。
+- “本机测试”模式用浏览器的 BroadcastChannel,同一个浏览器开多个窗口就能试。
+
 ## 代码结构 (方便协作)
 - `src/zh.js` — 所有中文文字
 - `src/blocks.js` — 方块定义与像素纹理
@@ -56,6 +61,9 @@ npm run dev      # 浏览器打开终端里显示的地址
 - `src/quests.js` — 每个星球的任务
 - `src/progression.js` — 星际路线与解锁规则、关键物品
 - `src/skin.js` / `src/creator.js` — 角色外观
+- `src/net.js` / `src/netconfig.js` — 联机 (房间、同步、聊天、对战)
+- `src/mobs.js` — 牛和各星球的怪物
+- `src/fx.js` — 手持物品、方块碎屑、云
 - `src/main.js` — 主循环、生命值、存档
 
 ## 协作方式

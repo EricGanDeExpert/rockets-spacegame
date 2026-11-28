@@ -18,6 +18,7 @@ export class Cinematic {
     this.engines = rel.filter((r) => BLOCKS[r.id].key === 'engine');
     this.yaw = this.game.player ? this.game.player.yaw : 0;
     this.makeSmoke();
+    this.view = 0;                      // 0 = 驾驶舱第一人称, 1 = 第三人称 (F5 / Tab 切换)
     this.game.setCockpit(true);
     this.alt = kind === 'ascent' ? 0 : 130;
     this.group.position.set(pad.x, pad.y + this.alt, pad.z);
@@ -27,6 +28,13 @@ export class Cinematic {
     this.clearSmoke();
     if (this.kind) { this.game.camera.fov = 75; this.game.camera.rotation.z = 0; this.game.camera.updateProjectionMatrix(); this.game.setCockpit(false); }
     this.kind = null; this.big('');
+  }
+
+  toggleView() {
+    this.view = 1 - this.view;
+    const g = this.game; g.setCockpit(this.view === 0);
+    g.camera.fov = 75; g.camera.rotation.z = 0; g.camera.updateProjectionMatrix();
+    g.toast(this.view === 0 ? '视角: 驾驶舱 (第一人称)' : '视角: 第三人称', 1500);
   }
 
   // ---- 烟雾 / 尾焰粒子 (精灵池) ----
@@ -112,6 +120,14 @@ export class Cinematic {
     const sky = new THREE.Color(g.planet.sky).lerp(new THREE.Color(0x000000), f);
     g.scene.background = sky; g.scene.fog.color.copy(sky); g.scene.fog.far = g.planet.fogFar * (1 + f * 8); g.scene.fog.near = g.planet.fogNear * (1 + f * 4);
     g.stars.visible = g.planet.atmosphere < 0.5 || f > 0.35;
+    if (this.view === 1) {              // 第三人称: 在火箭旁边看着它
+      g.camera.position.set(pad.x + 15, pad.y + this.alt + 5, pad.z + 19);
+      g.camera.rotation.order = 'YXZ'; g.camera.lookAt(pad.x, pad.y + this.alt + 4, pad.z);
+      this.updateSmoke(dt, power);
+      if (this.kind === 'ascent' && this.alt > 140) g.enterSpace();
+      if (this.kind === 'descent' && this.alt <= 0) g.finishLanding();
+      return;
+    }
     // ---- 第一人称驾驶舱相机 ----
     const ck = this.cockpit, ph = this.kind === 'ascent' ? Math.max(0, this.t - 3.6) : 0;
     const spd = Math.abs(this.vy), jx = (Math.random() - 0.5) * (shake * 0.7 + (power > 0.8 ? 0.035 : 0)), jy = (Math.random() - 0.5) * (shake * 0.7 + (power > 0.8 ? 0.035 : 0));

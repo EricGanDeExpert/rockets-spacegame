@@ -241,3 +241,25 @@ button.big.demo:hover { background: #ea6540; }
 
 .armbox { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-right: 10px; }
 .armbox small { font-size: 12px; color: #444; }
+
+#cp-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 13px; color: #9fb4d4; background: #0009; padding: 2px 12px; border: 1px solid #56688a66; }
+
+/* ---- 联机 ---- */
+button.big.mpb { background: #2d6fb3; border-color: #173f6b; box-shadow: inset 0 -5px 0 #20578f, inset 0 3px 0 #5fa0e0; }
+button.big.mpb:hover { background: #3c82c8; }
+.mpform { display: flex; flex-direction: column; gap: 10px; text-align: left; width: min(520px, 92vw); margin-bottom: 14px; font-size: 16px; }
+.mpform label { display: flex; align-items: center; gap: 10px; }
+.mpform label > input, .mpform label > select { flex: 1; font: inherit; padding: 7px 10px; background: #0b1020; color: #fff; border: 2px solid #ffffff44; min-width: 0; }
+.mpform details { background: #0003; padding: 6px 10px; } .mpform details label { margin-top: 6px; }
+#mp-msg { min-height: 22px; color: #ffb36a; font-size: 14px; }
+#mp-badge { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #000a; border: 1px solid #fff4; padding: 3px 14px; font-size: 14px; white-space: nowrap; }
+#hud.cinema #mp-badge, #hud.demo #mp-badge { display: none; }
+#chat { position: fixed; left: 12px; bottom: 90px; width: min(420px, 60vw); z-index: 11; pointer-events: none; }
+#chatlog { display: flex; flex-direction: column; gap: 2px; font-size: 15px; text-shadow: 0 1px 3px #000; }
+#chatlog div { background: #0007; padding: 2px 8px; animation: chatfade 14s forwards; }
+#chatlog div.sys { color: #ffe27a; }
+#chat.open #chatlog div { animation: none; opacity: 1; }
+@keyframes chatfade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+#chatbox { pointer-events: auto; width: 100%; margin-top: 4px; font: inherit; font-size: 15px; padding: 6px 10px; background: #000c; color: #fff; border: 2px solid #fff6; }
+#p-players { margin-top: 12px; font-size: 14px; opacity: .9; line-height: 1.6; }
+#hud.cinema #chat, #hud.space #chat { display: block; }
