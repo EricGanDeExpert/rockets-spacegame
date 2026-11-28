@@ -45,15 +45,17 @@ export class Player {
     const swim = this.inWater || this.inLava || this.inSea;
 
     // 水平输入
-    const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0);
-    const s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    let f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0);
+    let s = (k.KeyD ? 1 : 0) - (k.KeyA ? 1 : 0);
+    let mag = 1;
+    if (this.axis) { f = -this.axis.y; s = this.axis.x; mag = Math.min(1, Math.hypot(f, s)); }   // 手机摇杆: 推多远走多快
     let speed = k.ControlLeft || k.ControlRight ? 10.0 : 6.8;   // 走得快一些 (原来 4.3 / 6.0)
     if (swim) speed *= 0.55;
     if (this.fly) speed *= 3;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     let dx = (-sin * f + cos * s), dz = (-cos * f - sin * s);
     const len = Math.hypot(dx, dz) || 1;
-    dx = (dx / len) * speed; dz = (dz / len) * speed;
+    dx = (dx / len) * speed * mag; dz = (dz / len) * speed * mag;
     // 地面上直接响应,空中保留惯性 (低重力星球会"飘")
     const accel = this.onGround || swim || this.fly ? 18 : 4 + 3 * Math.min(1, gravityMul * 3);
     const t = Math.min(1, accel * dt);

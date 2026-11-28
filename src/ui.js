@@ -93,10 +93,10 @@ export class UIManager {
     const el = e.target.closest('.slot'); if (!el) return;
     e.preventDefault();
     const t = el.dataset.t, i = +el.dataset.i;
-    const right = e.button === 2;
+    const right = e.button === 2 || !!this.rightMode;
     // 手里有物品并点到可放入的格子: 先记为"拖拽",松开时决定是单击还是平分
     if (this.cursor && this.compatible(t, i)) {
-      this.drag = { button: e.button, slots: [{ t, i }] }; el.classList.add('drag'); return;
+      this.drag = { button: right ? 2 : e.button, slots: [{ t, i }] }; el.classList.add('drag'); return;
     }
     if (t === 'out') { if (e.shiftKey) this.craftAll(); else this.takeOutput(); }
     else if (t === 'fout') this.takeOnly(this.furnace, 'out');

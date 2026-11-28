@@ -7,6 +7,7 @@ import { PLANS, materialsFor } from './rocketplans.js';
 import { MobManager } from './mobs.js';
 import { Effects, Hand, Clouds } from './fx.js';
 import { Net } from './net.js';
+import { TouchControls } from './touch.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -68,8 +69,9 @@ class Game {
     const probe = document.createElement('canvas');
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error('WebGL is not available (getContext returned null)');
     this.canvas = $('game');
+    this.touch = matchMedia('(pointer: coarse)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.touch ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2));   // 手机降低渲染分辨率,更流畅
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 600);
     this.inv = new Inventory(36);
@@ -100,6 +102,10 @@ class Game {
     this.loadPlanet('earth');
     this.space = new Space(this);
     this.cine = new Cinematic(this);
+    if (this.touch) {                                              // 手机: 没有鼠标锁定,用触屏按钮
+      document.body.classList.add('touch'); this.noLock = true; this.showQuests = false; this.touchCtl = new TouchControls(this);
+      $('controls').innerHTML = T.controlsTouch.map((c) => `<li>${c}</li>`).join('');
+    }
     this.mobs = new MobManager(this); this.mobs.populate();
     this.scene.add(this.camera);                                   // 手持物品挂在相机上,相机要在场景里
     this.fx = new Effects(this); this.hand = new Hand(this); this.clouds = new Clouds(this);
@@ -265,6 +271,7 @@ class Game {
   }
 
   lockPointer() {
+    if (this.touch) return;
     try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 需要用户手势 */ }
   }
 
@@ -392,9 +399,22 @@ class Game {
     $('cp-glow').style.opacity = Math.min(1, (d.power || 0) * (0.55 + Math.random() * 0.45));
   }
 
+  // ---------- 手机按钮 ----------
+  touchPause() {
+    if (this.mode === 'play') { this.mode = 'pause'; this.mouse.left = this.mouse.right = false; $('pause').classList.remove('hidden'); }
+    else if (this.mode === 'pause') this.resumeFromPause(0);
+    else if (this.mode === 'ui') this.closeUI();
+    else if (['space', 'ascent', 'descent'].includes(this.mode)) { if (this.menuOpen) this.resumeFromPause(0); else this.openPauseMenu(); }
+  }
+  touchView() {
+    if (this.mode === 'play') { this.third = (this.third + 1) % 3; this.toast(['视角: 第一人称', '视角: 背后', '视角: 正面'][this.third], 1200); }
+    else if (['ascent', 'descent'].includes(this.mode)) this.cine.toggleView();
+    else if (this.mode === 'space') this.spaceKey({ code: 'Tab', preventDefault() {} });
+  }
   // ---------- 暂停菜单 (Esc) ----------
   resumeFromPause(btn = 0) {
     if (this.menuOpen) { this.menuOpen = false; $('pause').classList.add('hidden'); return; }   // 太空 / 过场中的暂停
+    if (this.noLock) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.heldBtn = btn;                                  // 记住按下的键: 恢复后直接开始挖
     this.lockPointer();
     setTimeout(() => {
@@ -456,6 +476,7 @@ class Game {
       const s = this.inv.slots[i];
       const d = document.createElement('div');
       d.className = 'slot' + (i === this.selected ? ' sel' : '');
+      d.onclick = () => { if (this.mode === 'play') this.select(i); };
       if (s) d.innerHTML = `<img src="${itemIcon(s.item)}" alt=""><span class="n">${s.count > 1 ? s.count : ''}</span>` +
         (s.dur !== undefined ? `<span class="dur"><i style="width:${(s.dur / ITEMS[s.item].dur) * 100}%"></i></span>` : '');
       hb.appendChild(d);
@@ -497,6 +518,7 @@ class Game {
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
     this.toast(quick ? T.hint.quick : cont ? T.hint.cont : T.hint.start, quick ? 7000 : 1600);
+    if (this.touch) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
     this.lockPointer();
@@ -1124,6 +1146,7 @@ class Game {
     const dt = this.clock.getDelta();
     this.tickAssembly(dt);
     if (this.net) this.net.update(dt);
+    if (this.touchCtl) this.touchCtl.update();
     if (['space', 'ascent', 'descent', 'demowait'].includes(this.mode) && this.hand) this.hand.root.visible = false;
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';

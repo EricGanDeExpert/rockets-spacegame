@@ -32,6 +32,15 @@ export const T = {
   },
 };
 
+export const T_TOUCH_NOTE = '';
+T.controlsTouch = [
+  '左边拖动 — 走路 (推到底会跑)',
+  '右边拖动 — 转视角',
+  '⛏ 按住 — 挖 / 攻击 · ✋ — 放置 / 使用 · ⤒ — 跳',
+  '点下面的物品栏格子换东西 · 🎒 背包 · 📋 任务 · ❓ 手册',
+  '👁 切换第一 / 第三人称视角 · ☰ 暂停菜单',
+  '建议把手机横过来玩',
+];
 export const UI = {
   inventory: '背包', crafting: '合成', table: '工作台', furnace: '熔炉', fuel: '燃料', input: '原料', output: '产物',
   durability: '耐久', needTool: '需要更好的工具', character: '自定义角色', back: '返回', save: '保存',
