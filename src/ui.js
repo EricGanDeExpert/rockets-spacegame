@@ -1,5 +1,5 @@
 import { ITEMS, itemIcon, itemName, maxStack } from './items.js';
-import { matchRecipe, SMELT, SMELT_TIME } from './recipes.js';
+import { RECIPES, matchRecipe, SMELT, SMELT_TIME } from './recipes.js';
 import { UI } from './zh.js';
 import { sfx } from './audio.js';
 
@@ -41,8 +41,13 @@ export class UIManager {
     this.root = $('screen');
     this.root.addEventListener('mousedown', (e) => this.onMouse(e));
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.root.addEventListener('mousemove', (e) => { const t = $('cursor-item'); t.style.left = e.clientX + 'px'; t.style.top = e.clientY + 'px'; });
+    this.root.addEventListener('mousemove', (e) => { this.mx = e.clientX; this.my = e.clientY; this.moveCursor(); this.dragOver(e); });
+    this.root.addEventListener('mouseover', (e) => { const el = e.target.closest('.slot'); this.hover = el && el.dataset.t === 'inv' ? this.inv.slots[+el.dataset.i]?.item : el && el.dataset.t === 'craft' ? this.grid[+el.dataset.i]?.item : null; });
+    addEventListener('mouseup', (e) => this.endDrag(e));
+    addEventListener('keydown', (e) => { if (this.open && e.code === 'KeyR' && this.hover && this.cw !== undefined) { this.sel = this.hover; this.render(); } });
+    this.drag = null; this.sel = null; this.mx = 0; this.my = 0;
   }
+  moveCursor() { const t = $('cursor-item'); if (t) { t.style.left = this.mx + 'px'; t.style.top = this.my + 'px'; } }
   get inv() { return this.game.inv; }
 
   show(kind, furnaceKey) {
@@ -76,18 +81,59 @@ export class UIManager {
     if (t === 'ffuel') return [this.furnace, 'fuel'];
     if (t === 'fout') return [this.furnace, 'out'];
   }
+  compatible(t, i) {
+    if (t !== 'inv' && t !== 'craft') return false;
+    const [arr, k] = this.ref(t, i), sl = arr[k], c = this.cursor;
+    return !!c && maxStack(c.item) > 1 && (!sl || (sl.item === c.item && sl.count < maxStack(sl.item)));
+  }
   onMouse(e) {
+    const book = e.target.closest('[data-book]');
+    if (book) { e.preventDefault(); this.bookClick(book.dataset.book, book.dataset.act); return; }
     const el = e.target.closest('.slot'); if (!el) return;
     e.preventDefault();
     const t = el.dataset.t, i = +el.dataset.i;
     const right = e.button === 2;
-    if (t === 'out') this.takeOutput();
+    // 手里有物品并点到可放入的格子: 先记为"拖拽",松开时决定是单击还是平分
+    if (this.cursor && this.compatible(t, i)) {
+      this.drag = { button: e.button, slots: [{ t, i }] }; el.classList.add('drag'); return;
+    }
+    if (t === 'out') { if (e.shiftKey) this.craftAll(); else this.takeOutput(); }
     else if (t === 'fout') this.takeOnly(this.furnace, 'out');
     else {
       const [arr, k] = this.ref(t, i);
       if (t === 'ffuel' && this.cursor && !ITEMS[this.cursor.item].fuel) return;
       if (t === 'fin' && this.cursor && !SMELT[this.cursor.item]) return;
       this.click(arr, k, right);
+    }
+    this.recompute(); this.inv.onChange?.(); this.render();
+  }
+  dragOver(e) {
+    if (!this.drag) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.slot'); if (!el) return;
+    const t = el.dataset.t, i = +el.dataset.i;
+    if (this.drag.slots.some((s) => s.t === t && s.i === i) || !this.compatible(t, i)) return;
+    this.drag.slots.push({ t, i }); el.classList.add('drag');
+  }
+  endDrag() {
+    const d = this.drag; if (!d) return;
+    this.drag = null;
+    const c = this.cursor;
+    if (c) {
+      if (d.slots.length === 1) { const [arr, k] = this.ref(d.slots[0].t, d.slots[0].i); this.click(arr, k, d.button === 2); }
+      else {
+        // 左键: 平均分; 右键: 每格放 1 个
+        let total = c.count;
+        const per = d.button === 2 ? 1 : Math.max(1, Math.floor(total / d.slots.length));
+        for (const { t, i } of d.slots) {
+          if (total <= 0) break;
+          const [arr, k] = this.ref(t, i), sl = arr[k];
+          const give = Math.min(per, total, maxStack(c.item) - (sl ? sl.count : 0));
+          if (give <= 0) continue;
+          if (sl) sl.count += give; else arr[k] = { ...c, count: give };
+          total -= give;
+        }
+        c.count = total; if (total <= 0) this.cursor = null;
+      }
     }
     this.recompute(); this.inv.onChange?.(); this.render();
   }
@@ -109,6 +155,17 @@ export class UIManager {
     if (!this.cursor) { this.cursor = s; obj[key] = null; this.game.stats.smelted[s.item] = (this.game.stats.smelted[s.item] || 0) + s.count; }
     else if (this.cursor.item === s.item && this.cursor.count + s.count <= maxStack(s.item)) { this.cursor.count += s.count; obj[key] = null; this.game.stats.smelted[s.item] = (this.game.stats.smelted[s.item] || 0) + s.count; }
   }
+  craftAll() {
+    let guard = 0;
+    while (this.out && guard++ < 200) {
+      const left = this.inv.add(this.out.item, this.out.count, this.out.dur);
+      if (left) { this.inv.remove(this.out.item, this.out.count - left); break; }
+      sfx.craft();
+      this.game.stats.crafted[this.out.item] = (this.game.stats.crafted[this.out.item] || 0) + this.out.count;
+      for (let i = 0; i < this.grid.length; i++) if (this.grid[i] && --this.grid[i].count <= 0) this.grid[i] = null;
+      this.recompute();
+    }
+  }
   takeOutput() {
     if (!this.out) return;
     const c = this.cursor;
@@ -117,6 +174,83 @@ export class UIManager {
     this.game.stats.crafted[this.out.item] = (this.game.stats.crafted[this.out.item] || 0) + this.out.count;
     if (c) c.count += this.out.count; else this.cursor = { ...this.out };
     for (let i = 0; i < this.grid.length; i++) if (this.grid[i] && --this.grid[i].count <= 0) this.grid[i] = null;
+  }
+
+  // ---- 配方书 ----
+  needs(r) {
+    const m = new Map();
+    const list = r.type === 'shaped' ? r.rows.flat().filter(Boolean) : r.items;
+    for (const it of list) m.set(it, (m.get(it) || 0) + 1);
+    return m;
+  }
+  fits(r) {
+    if (!this.cw) return false;
+    if (r.type === 'shaped') return r.rows.length <= this.cw && r.rows[0].length <= this.cw;
+    return r.items.length <= this.cw * this.cw;
+  }
+  canCraft(r) { if (!this.fits(r)) return false; for (const [it, n] of this.needs(r)) if (this.inv.count(it) < n) return false; return true; }
+  bookClick(key, act) {
+    if (act === 'auto') { this.autoPlace(key); return; }
+    this.sel = key; this.render();
+  }
+  autoPlace(outKey) {
+    const opts = RECIPES.filter((r) => r.out === outKey && this.fits(r));
+    if (!opts.length) { this.game.toast('需要工作台 (3×3 合成)'); return; }
+    // 先把格子里已有的东西放回背包
+    for (let i = 0; i < this.grid.length; i++) if (this.grid[i]) { this.inv.add(this.grid[i].item, this.grid[i].count, this.grid[i].dur); this.grid[i] = null; }
+    const r = opts.find((o) => [...this.needs(o)].every(([it, n]) => this.inv.count(it) >= n));
+    if (!r) { this.game.toast('材料不够,看看右边还缺什么'); this.recompute(); this.render(); return; }
+    const need = this.needs(r);
+    // 能做几份? 每个格子放同样数量,点一次输出就消耗每格 1 个
+    let N = 64;
+    for (const [it, n] of need) N = Math.min(N, Math.floor(this.inv.count(it) / n));
+    N = Math.max(1, N);
+    const cells = r.type === 'shaped' ? r.rows.flatMap((row, y) => row.map((c, x) => (c ? [y * this.cw + x, c] : null))).filter(Boolean) : r.items.map((c, i) => [i, c]);
+    for (const [idx, it] of cells) { this.inv.remove(it, N); this.grid[idx] = { item: it, count: N }; }
+    this.recompute(); this.render();
+  }
+  hintFor(item) {
+    const HINT = { log: '砍树获得', leaves: '砍树叶获得', cobble: '挖石头获得', stone: '熔炉里烧圆石', sand: '挖沙子获得', dirt: '挖泥土获得', coal: '挖煤矿石,或熔炉里烧原木',
+      iron_ore: '在地下挖铁矿石 (需要石镐)', copper_ore: '在地下挖铜矿石 (需要石镐)', ice: '在火星/月球地下挖冰', iron_ingot: '熔炉里烧铁矿石', copper_ingot: '熔炉里烧铜矿石',
+      glass: '熔炉里烧沙子', ceramic: '熔炉里烧泥土', rocket_fuel: '熔炉里烧煤炭 (精炼)', stick: '2 块木板竖着摆' };
+    return HINT[item] || '在世界里收集';
+  }
+  bookHTML() {
+    const outs = [...new Set(RECIPES.map((r) => r.out))];
+    let list = '';
+    for (const o of outs) {
+      const ok = RECIPES.some((r) => r.out === o && this.canCraft(r));
+      list += `<div class="bk ${ok ? 'can' : ''} ${this.sel === o ? 'sel' : ''}" data-book="${o}" title="${itemName(o)}"><img src="${itemIcon(o)}" alt=""></div>`;
+    }
+    let detail = '<div class="hint">点一下左边的物品,查看怎么做、还缺什么。<br>在背包里把鼠标放到物品上按 <b>R</b> 也可以。</div>';
+    if (this.sel) {
+      const rs = RECIPES.filter((r) => r.out === this.sel);
+      detail = `<h4>${itemName(this.sel)}</h4>`;
+      if (!rs.length) {
+        detail += `<div class="note">不能合成。${this.hintFor(this.sel)}。</div>`;
+        const sm = Object.entries(SMELT).find(([, v]) => v[0] === this.sel);
+        if (sm) detail += `<div class="note">熔炉: ${itemName(sm[0])} → ${itemName(this.sel)}</div>`;
+      }
+      rs.forEach((r) => {
+        const need = this.needs(r), ok = this.canCraft(r), big = !this.fits(r) && !(this.kind === 'table');
+        let ing = '';
+        for (const [it, n] of need) {
+          const have = this.inv.count(it), good = have >= n;
+          ing += `<div class="ing ${good ? 'ok' : 'bad'}" data-book="${it}"><img src="${itemIcon(it)}" alt=""> ${itemName(it)} <span>${have}/${n}</span></div>`;
+        }
+        let pat = '';
+        if (r.type === 'shaped') pat = '<div class="pat">' + r.rows.map((row) => '<div>' + row.map((c) => `<i>${c ? `<img src="${itemIcon(c)}" alt="">` : ''}</i>`).join('') + '</div>').join('') + '</div>';
+        else pat = '<div class="note">不限位置 (无序合成)</div>';
+        detail += `<div class="recipe">${pat}<div class="ings">${ing}</div>
+          <div class="note">产出 ×${r.n}${big ? ' · <b>需要工作台</b>' : ''}</div>
+          <button class="auto" data-book="${this.sel}" data-act="auto" ${ok ? '' : 'disabled'}>${ok ? '自动放入合成格' : '材料不够 / 需要工作台'}</button></div>`;
+      });
+    }
+    if (this.kind === 'furnace') {
+      detail = '<h4>熔炉配方</h4>' + Object.entries(SMELT).map(([a, [b]]) => `<div class="ing"><img src="${itemIcon(a)}" alt=""> ${itemName(a)} ➜ <img src="${itemIcon(b)}" alt=""> ${itemName(b)}</div>`).join('') + '<div class="note">下面放燃料 (煤炭、木头)。</div>';
+      list = '';
+    }
+    return `<div class="book"><h3>📖 配方书</h3><div class="bklist">${list}</div><div class="detail">${detail}</div></div>`;
   }
 
   // ---- 绘制 ----
@@ -142,10 +276,14 @@ export class UIManager {
     }
     const title = this.kind === 'table' ? UI.table : this.kind === 'furnace' ? UI.furnace : UI.inventory;
     const rowHTML = (from, to) => { let h = '<div class="row">'; for (let i = from; i < to; i++) h += this.slotHTML('inv', i, this.inv.slots[i]); return h + '</div>'; };
+    const oldScroll = this.root.querySelector('.detail')?.scrollTop || 0, oldList = this.root.querySelector('.bklist')?.scrollTop || 0;
     this.root.innerHTML = `<div class="panel"><h3>${title}</h3>${top}
-      <div class="rows">${rowHTML(9, 18)}${rowHTML(18, 27)}${rowHTML(27, 36)}</div><div class="sep"></div>${rowHTML(0, 9)}</div>
+      <div class="rows">${rowHTML(9, 18)}${rowHTML(18, 27)}${rowHTML(27, 36)}</div><div class="sep"></div>${rowHTML(0, 9)}</div>${this.bookHTML()}
       <div id="cursor-item">${this.cursor ? `<img src="${itemIcon(this.cursor.item)}" alt=""><span class="n">${this.cursor.count > 1 ? this.cursor.count : ''}</span>` : ''}</div>`;
+    const d = this.root.querySelector('.detail'), l = this.root.querySelector('.bklist');
+    if (d) d.scrollTop = oldScroll; if (l) l.scrollTop = oldList;
+    this.moveCursor();
   }
   // 每帧更新熔炉进度
-  tick() { if (this.open && this.kind === 'furnace') this.render(); }
+  tick() { if (this.open && this.kind === 'furnace' && !this.drag) this.render(); }
 }
