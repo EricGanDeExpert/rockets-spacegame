@@ -13,6 +13,8 @@ export const T = {
     '鼠标右键 — 放置 / 使用',
     '1–9 或 滚轮 — 切换物品',
     'E — 背包',
+    'Q — 任务列表',
+    '右键点击工作台 / 熔炉 / 驾驶舱 — 使用',
     'F5 — 切换视角',
     'Esc — 暂停',
   ],
@@ -47,3 +49,10 @@ export const S = {
   respawn: '回到检查点', checkpoint: '检查点',
   checkpointSaved: '检查点已保存',
 };
+
+export const V = {
+  health: '生命', oxygen: '氧气', suit: '宇航服', needSuit: '没有宇航服,无法呼吸!', needHeat: '金星酷热,需要隔热宇航服!',
+  lowO2: '氧气不足!', lava: '岩浆!', drown: '快上岸换气!', canister: '自动更换了一个氧气瓶', fall: '摔伤了',
+  deadSuffocate: '你窒息了…', deadHeat: '你被高温烤焦了…', deadLava: '你掉进了岩浆…', deadFall: '你摔死了…', deadDrown: '你淹死了…', dead: '你死了…',
+};
+export const Q = { title: '任务', done: '完成' };

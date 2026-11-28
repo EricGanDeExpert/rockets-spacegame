@@ -36,6 +36,8 @@ const DEFS = [
   { key: 'moon_rock', name: '月岩', tiles: ['moon_rock'], hardness: 1.6 },
   // 发射台与火箭
   { key: 'pad', name: '发射台', tiles: ['pad'], hardness: 2.0 },
+  { key: 'ceramic_block', name: '陶瓷砖', tiles: ['ceramic_block'], hardness: 1.5 },
+  { key: 'stone_brick', name: '石砖', tiles: ['stone_brick'], hardness: 1.5 },
   // 火箭零件
   { key: 'cockpit', name: '驾驶舱', tiles: ['cockpit_top', 'cockpit_side', 'metal'], hardness: 2.0 },
   { key: 'fuel_tank', name: '燃料箱', tiles: ['tank_end', 'tank_side', 'tank_end'], hardness: 2.0 },
@@ -49,7 +51,7 @@ const DEFS = [
 const MINING = {
   stone: ['pickaxe', 1], cobble: ['pickaxe', 1], coal_ore: ['pickaxe', 1], iron_ore: ['pickaxe', 2], copper_ore: ['pickaxe', 2],
   mars_rock: ['pickaxe', 1], venus_rock: ['pickaxe', 2], basalt: ['pickaxe', 3], moon_rock: ['pickaxe', 1], sulfur: ['pickaxe', 1],
-  metal: ['pickaxe', 2], ice: ['pickaxe', 0], furnace: ['pickaxe', 1], pad: ['pickaxe', 2],
+  metal: ['pickaxe', 2], ceramic_block: ['pickaxe', 1], stone_brick: ['pickaxe', 1], ice: ['pickaxe', 0], furnace: ['pickaxe', 1], pad: ['pickaxe', 2],
   cockpit: ['pickaxe', 2], fuel_tank: ['pickaxe', 2], oxy_tank: ['pickaxe', 2], engine: ['pickaxe', 2], heat_shield: ['pickaxe', 2], fin: ['pickaxe', 2],
   log: ['axe', 0], planks: ['axe', 0], table: ['axe', 0], leaves: ['axe', 0],
   dirt: ['shovel', 0], grass: ['shovel', 0], sand: ['shovel', 0], mars_sand: ['shovel', 0], moon_dust: ['shovel', 0],
@@ -176,6 +178,8 @@ const PAINT = {
 };
 
 Object.assign(PAINT, {
+  ceramic_block: (c, r) => { fillNoise(c, [226, 190, 150], 0.1, r); c.fillStyle = 'rgba(110,70,40,.55)'; for (const p of [0, 8]) { c.fillRect(0, p, 16, 1); } for (const [x, y] of [[4, 0], [12, 0], [0, 8], [8, 8]]) c.fillRect(x, y, 1, 8); },
+  stone_brick: (c, r) => { fillNoise(c, [128, 128, 130], 0.14, r); c.fillStyle = 'rgba(30,30,30,.6)'; for (const p of [0, 8]) c.fillRect(0, p, 16, 1); for (const [x, y] of [[8, 0], [0, 8], [8, 8]]) c.fillRect(x === 0 ? 3 : x, y === 0 ? 1 : y, 1, 7); },
   cockpit_top: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(70, 120, 190); c.fillRect(4, 4, 8, 8); c.fillStyle = rgb(150, 200, 240); c.fillRect(5, 5, 3, 2); },
   cockpit_side: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(40, 80, 150); c.fillRect(3, 4, 10, 6); c.fillStyle = rgb(130, 190, 240); c.fillRect(4, 5, 4, 2); c.fillRect(4, 5, 2, 4); },
   tank_end: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(210, 70, 40); c.fillRect(3, 3, 10, 10); c.fillStyle = rgb(240, 110, 70); c.fillRect(4, 4, 8, 2); },

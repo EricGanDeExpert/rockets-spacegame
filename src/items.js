@@ -14,6 +14,7 @@ const PLAIN = {
   canister_empty: { name: '空氧气瓶', color: [190, 200, 215], shape: 'canister' },
   canister: { name: '氧气瓶', color: [90, 170, 240], shape: 'canister' },
   spacesuit: { name: '宇航服', color: [240, 240, 245], shape: 'suit' },
+  heatsuit: { name: '隔热宇航服', color: [240, 190, 110], shape: 'suit' },
   // 工具
   wood_pickaxe: { name: '木镐', color: [165, 130, 75], shape: 'pickaxe', tool: 'pickaxe', tier: 1, dur: 60 },
   stone_pickaxe: { name: '石镐', color: [125, 125, 125], shape: 'pickaxe', tool: 'pickaxe', tier: 2, dur: 130 },

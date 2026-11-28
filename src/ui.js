@@ -105,13 +105,14 @@ export class UIManager {
   }
   takeOnly(obj, key) {
     const s = obj[key]; if (!s) return;
-    if (!this.cursor) { this.cursor = s; obj[key] = null; }
-    else if (this.cursor.item === s.item && this.cursor.count + s.count <= maxStack(s.item)) { this.cursor.count += s.count; obj[key] = null; }
+    if (!this.cursor) { this.cursor = s; obj[key] = null; this.game.stats.smelted[s.item] = (this.game.stats.smelted[s.item] || 0) + s.count; }
+    else if (this.cursor.item === s.item && this.cursor.count + s.count <= maxStack(s.item)) { this.cursor.count += s.count; obj[key] = null; this.game.stats.smelted[s.item] = (this.game.stats.smelted[s.item] || 0) + s.count; }
   }
   takeOutput() {
     if (!this.out) return;
     const c = this.cursor;
     if (c && (c.item !== this.out.item || c.count + this.out.count > maxStack(c.item) || maxStack(c.item) === 1)) return;
+    this.game.stats.crafted[this.out.item] = (this.game.stats.crafted[this.out.item] || 0) + this.out.count;
     if (c) c.count += this.out.count; else this.cursor = { ...this.out };
     for (let i = 0; i < this.grid.length; i++) if (this.grid[i] && --this.grid[i].count <= 0) this.grid[i] = null;
   }

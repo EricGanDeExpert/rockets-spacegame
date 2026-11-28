@@ -30,6 +30,9 @@ export const RECIPES = [
   L(['canister_empty', 'leaves', 'leaves', 'leaves', 'leaves'], 'canister'),
   L(['canister_empty', 'ice', 'circuit'], 'canister'),
   S([['metal_plate', 'glass', 'metal_plate'], ['metal_plate', '', 'metal_plate'], ['copper_wire', '', 'copper_wire']], 'spacesuit'),
+  S([['ceramic', 'spacesuit', 'ceramic'], ['ceramic', 'metal_plate', 'ceramic']], 'heatsuit'),
+  S([['ceramic', 'ceramic'], ['ceramic', 'ceramic']], 'ceramic_block', 4),
+  S([['stone', 'stone'], ['stone', 'stone']], 'stone_brick', 4),
 ];
 
 // 熔炉配方: 输入 -> [输出, 数量]

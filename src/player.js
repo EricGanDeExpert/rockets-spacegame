@@ -37,6 +37,8 @@ export class Player {
     const k = this.keys;
     const feet = BLOCKS[this.world.get(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.2), Math.floor(this.pos.z))];
     const body = BLOCKS[this.world.get(Math.floor(this.pos.x), Math.floor(this.pos.y + 1.0), Math.floor(this.pos.z))];
+    const head = BLOCKS[this.world.get(Math.floor(this.pos.x), Math.floor(this.pos.y + 1.62), Math.floor(this.pos.z))];
+    this.headInWater = head.key === 'water';
     this.inWater = feet.key === 'water' || body.key === 'water';
     this.inLava = feet.key === 'lava' || body.key === 'lava';
     const swim = this.inWater || this.inLava;
