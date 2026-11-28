@@ -153,6 +153,15 @@ export class World {
       this.fill(x, z, h, [[B.moon_dust, 3], [B.moon_rock, Infinity]]);
     }
     this.ores(rnd, [[B.iron_ore, 140, 4, 30, 8], [B.copper_ore, 90, 4, 28, 6], [B.ice, 40, 6, 22, 8]]);
+    // 陨石坑底部的冰 (露在地表,一眼就能找到)
+    for (const [cx, cz, r] of craters) {
+      if (r < 7) continue;
+      for (let x = Math.floor(cx - r * 0.45); x <= cx + r * 0.45; x++) for (let z = Math.floor(cz - r * 0.45); z <= cz + r * 0.45; z++) {
+        if (x < 1 || z < 1 || x >= this.sizeX - 1 || z >= this.sizeZ - 1 || Math.hypot(x - cx, z - cz) > r * 0.45) continue;
+        const y = this.heights[x + z * this.sizeX];
+        this.set(x, y, z, B.ice); this.set(x, y - 1, z, B.ice);
+      }
+    }
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
   }
 

@@ -13,7 +13,7 @@ export const QUESTS = {
   moon: [
     { text: '登陆月球 (低重力,没有空气!)', done: (s) => !!s.visited.moon },
     { text: '穿上宇航服并带够氧气瓶', done: (s) => (s.crafted.spacesuit || 0) >= 1 },
-    { text: '在月球挖到 3 块冰', done: (s) => (s.mined.ice || 0) >= 3 },
+    { text: '找到冰 (陨石坑底部的浅蓝色方块) 并挖 3 块', done: (s) => (s.mined.ice || 0) >= 3 },
     { text: '用冰电解出氧气瓶', done: (s) => (s.crafted.canister || 0) >= 1 },
     { text: '收集 8 块月岩', done: (s) => (s.mined.moon_rock || 0) >= 8 },
   ],
