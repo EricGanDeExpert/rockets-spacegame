@@ -190,3 +190,8 @@ button.big.demo:hover { background: #ea6540; }
 .brow { display: grid; grid-template-columns: 170px 1fr; gap: 10px; padding: 4px 0; border-bottom: 1px solid #ffffff14; font-size: 15px; line-height: 1.55; }
 .brow b { color: #ffd34a; }
 @media (max-width: 700px) { .brow { grid-template-columns: 1fr; gap: 0; } }
+
+/* 窗口很矮时,菜单等全屏界面可以上下滚动,按钮不会掉出屏幕 */
+.screen { overflow-y: auto; justify-content: safe center; }
+#menu { padding-top: 24px; padding-bottom: 24px; }
+@media (max-height: 760px) { #menu h1 { font-size: 44px; } #menu p { margin-bottom: 14px; } #controls { display: none; } button.big { padding: 10px 34px; font-size: 19px; } }

@@ -881,7 +881,9 @@ class Game {
     this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250));
     this.sun.lookAt(this.camera.position);
     const p = this.player.pos;
-    $('info').innerHTML = `${this.planet.name}<br>X ${p.x.toFixed(1)}  Y ${p.y.toFixed(1)}  Z ${p.z.toFixed(1)}`;
+    const gy = this.world.surfaceY(Math.floor(p.x), Math.floor(p.z)), dep = gy - Math.floor(p.y);
+    const depthTxt = dep >= 1 ? `<br><b style="color:#ffd34a">⛏ 地面下 ${dep} 格</b>` : (p.y - gy > 2 ? `<br>高出地面 ${Math.floor(p.y - gy - 1)} 格` : '');
+    $('info').innerHTML = `${this.planet.name}${depthTxt}<br><span style="opacity:.7">X ${p.x.toFixed(0)}  Y ${p.y.toFixed(0)}  Z ${p.z.toFixed(0)}</span>`;
     this.renderer.render(this.scene, this.camera);
   }
 }
