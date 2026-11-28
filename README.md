@@ -47,7 +47,7 @@ npm run dev      # 浏览器打开终端里显示的地址
 
 ## 联机 (和朋友一起)
 主菜单 → 🌐 联机游戏 → 输入昵称和房间号。合作 / 对战两种模式,共享建造、聊天、队伍进度。
-- 在线联机使用 **Supabase Realtime** (广播频道,不需要建表)。需要在 `src/netconfig.js` 填入项目的 URL 和 publishable key,或者在联机界面“高级”里手动填写。
+- 在线联机使用 **Supabase Realtime** (广播频道,不需要建表),项目 `rockets-spacegame-live`,URL 和公开的 anon key 已经写在 `src/netconfig.js` 里,直接就能用。想换成自己的项目,改这个文件或在联机界面“高级”里填写即可。
 - “本机测试”模式用浏览器的 BroadcastChannel,同一个浏览器开多个窗口就能试。
 
 ## 代码结构 (方便协作)
