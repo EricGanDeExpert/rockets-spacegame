@@ -736,6 +736,29 @@ class Game {
     this.renderAssembly();
     $('assembly').classList.remove('hidden');
   }
+  // 还缺什么: 去挖什么 / 去熔炉烧什么 (把铁锭等折算成要挖的原料,并考虑背包里已有的)
+  assemblyTodo(mats) {
+    const inv = (k) => this.inv.count(k);
+    const out = { dig: [], smelt: [], done: [] }, SM = { iron_ingot: 'iron_ore', copper_ingot: 'copper_ore', glass: 'sand', ceramic: 'dirt' };
+    let smelts = 0;
+    for (const [k, n] of Object.entries(mats)) {
+      const lack = Math.max(0, n - inv(k));
+      if (!lack) { out.done.push(k); continue; }
+      if (SM[k]) {
+        const raw = SM[k], haveRaw = inv(raw), toSmelt = Math.min(haveRaw, lack), toDig = lack - toSmelt;
+        if (toSmelt) out.smelt.push([raw, k, toSmelt]);
+        if (toDig) out.dig.push([raw, toDig]);
+        smelts += lack;
+      } else out.dig.push([k, lack]);
+    }
+    if (smelts > 0) { const lackCoal = Math.max(0, Math.ceil(smelts / 8) - inv('coal')); if (lackCoal) out.dig.push(['coal', lackCoal]); }
+    return out;
+  }
+  digHint(k) {
+    return { iron_ore: '铁矿石: 要<b>石镐</b>。地面下 4–25 格,或出生点周围 14–36 格地面上的<b>灰色小土堆</b> (橙/米色点)',
+      copper_ore: '铜矿石: 要<b>石镐</b>。地面下 4–27 格,或灰色小土堆 (橙色点带绿)', cobble: '圆石: 挖任何<b>石头</b> (地面下 4 格以后全是石头)',
+      sand: '沙子: 水边的浅滩,铲子挖', dirt: '泥土: 地表的棕色方块,铲子或徒手', coal: '煤炭: 挖<b>煤矿石</b> (黑点),也可以用木头当燃料 (地面下 4–24 格,或灰色小土堆里黑点)' }[k] || '';
+  }
   rocketOnPad() {
     const pd = this.world.pad;
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 14; dy++) if (ROCKET_KEYS.has(BLOCKS[this.world.get(pd.x + dx, pd.y + dy, pd.z + dz)].key)) return true;
@@ -747,19 +770,26 @@ class Game {
     const ready = Object.entries(mats).every(([k, n]) => have(k) >= n);
     const busy = !!this.assembly, onPad = this.rocketOnPad();
     const gm = Math.max(1, this.planet.gravity);
-    const rows = Object.entries(mats).map(([k, n]) => `<div class="ing ${have(k) >= n ? 'ok' : 'bad'}" data-hk="${k}"><img src="${itemIcon(k)}" alt=""> ${itemName(k)} <span>${Math.min(have(k), 9999)} / ${n}</span></div>`).join('');
+    const HOW = { iron_ingot: '熔炉烧 铁矿石', copper_ingot: '熔炉烧 铜矿石', cobble: '挖石头', glass: '熔炉烧 沙子', ceramic: '熔炉烧 泥土' };
+    const rows = Object.entries(mats).map(([k, n]) => `<div class="ing ${have(k) >= n ? 'ok' : 'bad'}" data-hk="${k}"><img src="${itemIcon(k)}" alt=""> ${itemName(k)} <small style="opacity:.7">(${HOW[k]})</small> <span>${Math.min(have(k), 9999)} / ${n}</span></div>`).join('');
+    const todo = this.assemblyTodo(mats);
+    const todoHTML = ready ? '<div class="todo ok">✔ 材料都齐了!点下面的按钮。</div>' : `<div class="todo"><b>📋 你还要做这些:</b>
+      ${todo.dig.length ? `<div class="tg">⛏ <b>去挖 / 去找:</b></div>${todo.dig.map(([k, n]) => `<div class="tl">• <b>${itemName(k === 'iron_ore' ? 'iron_ore' : k)} ×${n}</b><br><span>${this.digHint(k)}</span></div>`).join('')}` : ''}
+      ${todo.smelt.length ? `<div class="tg">🔥 <b>去熔炉烧 (背包里已经有原料了):</b></div>${todo.smelt.map(([a, b2, n]) => `<div class="tl">• ${itemName(a)} ×${n} → ${itemName(b2)}</div>`).join('')}<div class="tl"><span>熔炉:8 块圆石围一圈。上格放原料,下格放煤炭/木头当燃料,约 4 秒烧好一个</span></div>` : ''}
+      ${todo.dig.length ? '<div class="tl"><span>挖到原料后,回来在这里再看一次清单。</span></div>' : ''}</div>`;
     const missing = Object.entries(mats).filter(([k, n]) => have(k) < n).map(([k, n]) => `${itemName(k)} 还差 ${n - have(k)}`).join('、');
     $('assembly').innerHTML = `<div class="panel"><h3>🚀 火箭自动组装<button class="hlink" data-help="build">❓ 怎么用</button></h3>
       <p style="margin:0 0 8px;font-size:14px;color:#333">选一种火箭,<b>收集齐下面的材料</b>,点按钮,火箭就会<b>自己在发射台上造好</b> — 不用自己搭。</p>
       <div class="btnrow">${PLANS.map((q) => `<button class="plan ${q.id === plan.id ? 'sel' : ''}" data-plan="${q.id}">${q.name}</button>`).join('')}</div>
       <div style="margin:8px 0;font-size:14px"><b>${plan.name}</b> · ${plan.goes}<br><span style="color:#444">${plan.desc}</span></div>
       <div class="stats"><span>引擎 ${plan.layout.filter((c) => c[3] === 'engine').length}</span><span>燃料箱 ${plan.layout.filter((c) => c[3] === 'fuel_tank').length}</span><span>氧气罐 ${plan.layout.filter((c) => c[3] === 'oxy_tank').length}</span><span>总块数 ${plan.layout.length}</span></div>
-      <div style="font-size:13px;color:#555;margin:2px 0 6px">需要的材料 (红色 = 还不够,点名字看怎么获得):</div><div class="matlist">${rows}</div>
-      ${ready ? '' : `<div style="font-size:13px;color:#a02020;margin-top:6px">还缺: ${missing}</div>`}
+      <div style="font-size:13px;color:#555;margin:2px 0 6px">最后要在背包里凑齐这些 (红色 = 还不够):</div><div class="matlist">${rows}</div>
+      <div class="btnrow"><button id="as-go" class="go" ${ready && !onPad && !busy ? '' : 'disabled'}>🔧 自动组装!</button><button id="as-close">关闭</button></div>
+      ${todoHTML}
       ${onPad ? '<div style="font-size:13px;color:#a02020;margin-top:6px">发射台上已经有一艘火箭了 (看着它按 L 打开控制台)。</div>' : ''}
       ${busy ? '<div style="font-size:13px;color:#1c7a1c;margin-top:6px">正在组装中…</div>' : ''}
       ${plan.layout.filter((c) => c[3] === 'engine').length * 6 < plan.layout.length * gm ? `<div style="font-size:13px;color:#a02020;margin-top:6px">⚠ 这艘火箭在${this.planet.name} (重力 ×${gm}) 上飞不起来,要选引擎更多的。</div>` : ''}
-      <div class="btnrow"><button id="as-go" class="go" ${ready && !onPad && !busy ? '' : 'disabled'}>🔧 自动组装!</button><button id="as-close">关闭</button></div></div>`;
+      </div>`;
     $('assembly').querySelectorAll('.plan').forEach((b) => (b.onclick = () => { this.planSel = b.dataset.plan; this.renderAssembly(); }));
     $('assembly').querySelectorAll('[data-hk]').forEach((e) => (e.onclick = () => this.openHelp('blocks')));
     $('as-close').onclick = () => this.closeUI();
@@ -906,11 +936,20 @@ class Game {
     const box = $('quests'); if (!this.showQuests) { box.innerHTML = ''; return; }
     const list = QUESTS[this.planetId] || [];
     let first = true;
+    let todoLine = '';
+    try {
+      if (this.world && this.world.pad && !this.demo && this.stats.launched < 1 && !this.rocketOnPad() && (this.planetId === 'earth' || this.stats.assembled !== undefined)) {
+        const plan = PLANS.find((q) => q.id === (this.planSel || 'basic')) || PLANS[0], td = this.assemblyTodo(materialsFor(plan));
+        todoLine = td.dig.length || td.smelt.length
+          ? `<div class="qtodo">🚀 <b>自动组装${plan.name}还差:</b> ${[...td.dig.map(([k, n]) => itemName(k) + '×' + n), ...td.smelt.map(([a, b2, n]) => '烧' + itemName(b2) + '×' + n)].join('、')}<br><span style="opacity:.7">(对发射台右键 查看详细清单)</span></div>`
+          : `<div class="qtodo">🚀 材料齐了!对发射台右键 → 自动组装</div>`;
+      }
+    } catch (e) { /* 忽略 */ }
     box.innerHTML = `<b>${Q.title} — ${this.planet.name}</b><span class="qk"> (Q)</span>` + list.map((q) => {
       const d = q.done(this.stats);
       const cls = d ? 'done' : first ? 'cur' : ''; if (!d) first = false;
       return `<div class="${cls}">${d ? '☑' : '☐'} ${q.text}</div>`;
-    }).join('');
+    }).join('') + todoLine;
   }
 
   // ---------- 主循环 ----------

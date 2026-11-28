@@ -217,3 +217,10 @@ button.big.demo:hover { background: #ea6540; }
 #assembly .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 16px; font-size: 14px; justify-content: start; }
 #assembly .matlist { background: #0000000d; padding: 6px 10px; }
 #assembly .ing { cursor: pointer; }
+
+#assembly .todo { background: #fff8d8; border: 2px solid #c9a227; padding: 8px 12px; margin-top: 8px; font-size: 14px; line-height: 1.55; color: #222; }
+#assembly .todo.ok { background: #dff5df; border-color: #4a9a4a; }
+#assembly .todo .tg { margin-top: 6px; }
+#assembly .todo .tl { margin-left: 8px; }
+#assembly .todo .tl span { color: #555; font-size: 13px; }
+.qtodo { margin-top: 6px; padding-top: 6px; border-top: 1px solid #fff4; color: #ffe27a; font-size: 14px; }
