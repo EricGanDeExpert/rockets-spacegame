@@ -19,8 +19,50 @@ import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_
 
 const $ = (id) => document.getElementById(id);
 
+const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+function showFatal(title, detail, tips) {
+  const el = $('fatal'); if (!el) return;
+  el.innerHTML = `<div class="fbox"><h2>${title}</h2>${detail ? `<pre>${esc(detail)}</pre>` : ''}<ol>${tips.map((t) => `<li>${t}</li>`).join('')}</ol><button class="big" onclick="location.reload()">重新加载</button></div>`;
+  el.classList.remove('hidden');
+}
+// 运行中出现的错误: 在屏幕左下角显示出来 (而不是悄悄卡死)
+function showErrorToast(msg) {
+  const el = $('errbox'); if (!el) return;
+  el.textContent = '⚠ 出错了: ' + msg + '  (可截图发给开发者)'; el.classList.remove('hidden');
+}
+addEventListener('error', (e) => showErrorToast(e.message || 'unknown'));
+addEventListener('unhandledrejection', (e) => { const m = e.reason && (e.reason.message || String(e.reason)); if (m && !/pointer ?lock|user gesture|exited the lock/i.test(m)) showErrorToast(m); });
+
 class Game {
   constructor() {
+    this.menuText();             // 菜单文字最先显示,即使后面的 3D 初始化失败也看得到
+    try { this.init(); } catch (e) { this.fatal(e); }
+  }
+
+  menuText() {
+    $('title').textContent = T.title; $('subtitle').textContent = T.subtitle;
+    $('btn-start').textContent = T.start; $('btn-quick').textContent = T.quick; $('btn-demo').textContent = T.demo; $('btn-continue').textContent = T.cont;
+    $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
+    $('pause-text').textContent = T.resume;
+  }
+
+  fatal(e) {
+    this.broken = true;
+    console.error(e);
+    const msg = (e && e.message) || String(e);
+    const webgl = /WEBGL|WebGL|webgl|context/.test(msg);
+    if (webgl) showFatal('你的浏览器没能启动 3D (WebGL)', msg, [
+      '在 Chrome 打开 <b>设置 → 系统</b>,打开 <b>“使用图形加速功能(如果可用)”</b>,然后<b>重新启动 Chrome</b>',
+      '地址栏输入 <b>chrome://gpu</b>,看 “WebGL” 是不是 Hardware accelerated (硬件加速)。如果是 Disabled,说明被关掉了',
+      '暂时关闭会屏蔽 Canvas / 指纹的<b>隐私或广告类扩展</b>,或者用<b>无痕窗口</b> (Cmd+Shift+N) 打开试试',
+      '实在不行,用 Safari 或 Edge 打开同一个网址']);
+    else showFatal('游戏启动时出错了', (e && e.stack ? e.stack.split('\n').slice(0, 6).join('\n') : msg), ['请把上面这段文字截图发给开发者', '可以先试试: 强制刷新 (Cmd+Shift+R),或用无痕窗口打开']);
+  }
+
+  init() {
+    // 先确认浏览器真的能创建 WebGL
+    const probe = document.createElement('canvas');
+    if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error('WebGL is not available (getContext returned null)');
     this.canvas = $('game');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));

@@ -12,8 +12,7 @@ export class Creator {
     this.opts = loadSkinSettings();
     this.png = loadCustomPng();       // 玩家上传的皮肤 (dataURL)
     this.customCanvas = null;
-    this.renderer = new THREE.WebGLRenderer({ canvas: $('cr-canvas'), antialias: false, alpha: true });
-    this.renderer.setSize(300, 380, false);
+    try { this.renderer = new THREE.WebGLRenderer({ canvas: $('cr-canvas'), antialias: false, alpha: true }); this.renderer.setSize(300, 380, false); } catch (e) { this.renderer = null; }
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(30, 300 / 380, 0.1, 50);
     this.cam.position.set(0, 1.0, 4.6); this.cam.lookAt(0, 0.9, 0);
@@ -78,7 +77,7 @@ export class Creator {
     if (!this.running) return;
     if (this.auto) this.model.root.rotation.y += 0.012;
     this.model.animate(0.016, 0.3);
-    this.renderer.render(this.scene, this.cam);
+    if (this.renderer) this.renderer.render(this.scene, this.cam);
     requestAnimationFrame(() => this.loop());
   }
 }

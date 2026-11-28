@@ -171,3 +171,12 @@ button.big.demo:hover { background: #ea6540; }
 .hlink { font: inherit; font-size: 13px; background: #3b4a6b; color: #fff; border: 2px solid #1d2740; padding: 2px 10px; cursor: pointer; margin-left: 12px; vertical-align: middle; }
 #pause .sub { font-size: 16px; opacity: .8; margin-top: 8px; }
 @media (max-width: 700px) { #help .hbox { flex-direction: column; } #help-nav { width: auto; display: flex; overflow-x: auto; flex: none; padding: 0; } #help-nav button { white-space: nowrap; width: auto; border-left: 0; border-bottom: 3px solid transparent; } #help-nav button.on { border-bottom-color: #ffd34a; } }
+
+/* ---- 启动失败 / 错误提示 ---- */
+#fatal { position: fixed; inset: 0; z-index: 90; background: rgba(8,10,24,.96); display: flex; align-items: center; justify-content: center; padding: 16px; overflow: auto; }
+#fatal .fbox { max-width: 640px; line-height: 1.8; font-size: 17px; }
+#fatal h2 { margin: 0 0 10px; font-size: 28px; color: #ff8a6a; }
+#fatal pre { background: #000a; border: 1px solid #fff3; padding: 10px; white-space: pre-wrap; word-break: break-all; font-size: 13px; max-height: 160px; overflow: auto; }
+#fatal ol { padding-left: 22px; }
+#fatal b { color: #ffd34a; }
+#errbox { position: fixed; left: 8px; bottom: 8px; z-index: 80; max-width: 70vw; background: #6a0f0f; color: #fff; padding: 6px 12px; font-size: 13px; border: 1px solid #ff8a8a; word-break: break-all; }
