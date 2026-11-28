@@ -14,6 +14,8 @@ export class World {
     this.chunks = new Array(this.nc * this.nc);
     for (let i = 0; i < this.chunks.length; i++) this.chunks[i] = new Uint8Array(CS * H * CS);
     this.heights = new Int16Array(this.sizeX * this.sizeZ);
+    this.topS = new Int16Array(this.sizeX * this.sizeZ).fill(-2);   // 最高的不透光方块 (-2 = 还没算)
+    this.topL = new Int16Array(this.sizeX * this.sizeZ).fill(-2);   // 含树叶的最高点
     this.mods = new Map();        // 玩家对世界的改动 (用于存档)
     this.generating = true;
     this.generate();
@@ -32,6 +34,7 @@ export class World {
     if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return false;
     const cx = x >> 4, cz = z >> 4;
     this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
+    this.topS[x * this.sizeZ + z] = -2; this.topL[x * this.sizeZ + z] = -2;
     if (!this.generating) this.mods.set((x * this.sizeZ + z) * H + y, id);
     if (this.onDirty) {
       this.onDirty(cx, cz);
@@ -51,6 +54,23 @@ export class World {
     }
     this.generating = false;
     for (let i = 0; i < arr.length; i += 2) this.mods.set(arr[i], arr[i + 1]);
+  }
+  // 光照用的列高度: topS = 最高不透光方块, topL = 含树叶
+  colTops(x, z) {
+    if (x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return -1;
+    const i = x * this.sizeZ + z;
+    if (this.topS[i] === -2) {
+      let ts = -1, tl = -1;
+      for (let y = H - 1; y >= 0; y--) {
+        const id = this.chunks[(x >> 4) + (z >> 4) * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)];
+        if (!id) continue;
+        const b = BLOCKS[id];
+        if (b.opaque) { ts = y; if (tl < 0) tl = y; break; }
+        if (b.key === 'leaves' && tl < 0) tl = y;
+      }
+      this.topS[i] = ts; this.topL[i] = tl;
+    }
+    return i;
   }
   surfaceY(x, z) {
     for (let y = H - 1; y >= 0; y--) { const b = BLOCKS[this.get(x, y, z)]; if (b.solid) return y; }
@@ -378,50 +398,106 @@ export const FACES = [
   { d: [0, 0, 1], v: [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]], s: 0.9, t: 1 },
   { d: [0, 0, -1], v: [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]], s: 0.7, t: 1 },
 ];
+for (const f of FACES) { const ax = f.d.findIndex((v) => v !== 0); f.a1 = (ax + 1) % 3; f.a2 = (ax + 2) % 3; }
 export const UVC = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const uvCache = {};
 export function uvOf(key) { return uvCache[key] || (uvCache[key] = tileUV(key)); }
 
+// 会遮挡环境光的方块 (树叶也算一点)
+const OCC = new Float32Array(BLOCKS.length);
+BLOCKS.forEach((b) => { OCC[b.id] = b.opaque ? 1 : b.key === 'leaves' ? 0.6 : 0; });
+// 自发光倍率 (>1 会被泛光处理成光晕)
+const RKEYS = new Set(['cockpit', 'fuel_tank', 'oxy_tank', 'engine', 'heat_shield', 'fin', 'metal', 'glass']);
+const EMIT = {};
+for (const [k, v] of Object.entries({ beacon: 2.1, lava: 1.9, he3_ore: 1.35, core_crystal: 1.45, relic_block: 1.2, hydro_ore: 1.3, ring_ore: 1.35, diamond_ore: 1.35, abyss_ore: 1.45, sulfur: 1.05, furnace: 1.0 })) EMIT[B[k]] = v;
+// 太阳方向 (与天空里的太阳一致): 光从 +x 上方、-z 方向来
+const SUN_DX = 1, SUN_DZ = -1, SUN_RISE = 1.15;
+const TINT_SUN = [1.0, 0.97, 0.88], TINT_SHADE = [0.82, 0.9, 1.04];
+
 export function buildChunk(world, cx, cz) {
-  const pos = [], uv = [], col = [], idx = [];
-  const wpos = [], wuv = [], wcol = [], widx = [];
+  const P = { s: { pos: [], uv: [], col: [], idx: [] }, w: { pos: [], uv: [], col: [], idx: [] }, l: { pos: [], uv: [], col: [], idx: [] } };
   const bx0 = cx * CS, bz0 = cz * CS;
+  const rset = world.rocketSet;
+  const pl = world.planet;
+  const shadowK = pl.sun < 0.05 ? 0.97 : pl.atmosphere < 0.5 ? 0.5 : 0.74;       // 阴影深浅
+  const caveMin = pl.atmosphere < 0.5 ? 0.3 : 0.38;
+  const br = [0, 0, 0, 0], cr = [0, 0, 0, 0], cg = [0, 0, 0, 0], cb = [0, 0, 0, 0];
+  // 一个格子的天光 (0..1) 与是否在太阳阴影里
+  const skyAt = (x, y, z) => {
+    const i = world.colTops(x, z); if (i < 0) return 1;
+    const ts = world.topS[i], tl = world.topL[i];
+    if (y > tl) return 1;
+    if (y > ts) return 0.8;                                    // 树叶下面
+    return Math.max(caveMin, 1 - (ts - y + 1) * 0.17);          // 洞穴: 越深越暗
+  };
+  const shadowAt = (x, y, z) => {
+    for (let k = 1; k <= 9; k++) {
+      const i = world.colTops(x + SUN_DX * k, z + SUN_DZ * k); if (i < 0) return 0;
+      if (world.topL[i] > y + SUN_RISE * k + 0.2) return 1;
+    }
+    return 0;
+  };
   for (let y = 0; y < H; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = bx0 + x, wz = bz0 + z;
     const id = world.chunks[cx + cz * world.nc][((y * CS) + z) * CS + x];
     if (id === 0) continue;
     const def = BLOCKS[id];
+    const emit = EMIT[id] || 1;
+    if (rset && RKEYS.has(def.key) && rset.has(wx + ',' + y + ',' + wz)) continue;   // 平滑火箭模型代替方块
     for (const f of FACES) {
-      const n = world.get(wx + f.d[0], y + f.d[1], wz + f.d[2]);
+      const nx = wx + f.d[0], ny = y + f.d[1], nz = wz + f.d[2];
+      const n = world.get(nx, ny, nz);
       const nd = BLOCKS[n];
       if (nd.opaque) continue;
       if (def.liquid && n === id) continue;
       if (def.liquid && f.d[1] !== 1 && nd.liquid) continue;
       const tile = def.tiles[f.t] || def.tiles[def.tiles.length > 1 ? 1 : 0];
       const [u0, v0, u1, v1] = uvOf(tile);
-      const P = def.liquid ? wpos : pos, U = def.liquid ? wuv : uv, C = def.liquid ? wcol : col, I = def.liquid ? widx : idx;
-      const base = P.length / 3;
+      const dst = def.key === 'lava' ? P.l : def.liquid ? P.w : P.s;
+      const base = dst.pos.length / 3;
+      const lit = def.key === 'lava' ? 1 : 0;
+      const shadowed = !lit && f.d[1] >= 0 && !(f.d[0] === -1 || f.d[2] === 1) ? shadowAt(nx, ny, nz) : 0;
       for (let k = 0; k < 4; k++) {
         const vv = f.v[k];
         const top = def.liquid && vv[1] === 1 && f.d[1] !== -1 ? 0.88 : vv[1];
-        P.push(wx + vv[0], y + top, wz + vv[2]);
-        U.push(UVC[k][0] ? u1 : u0, UVC[k][1] ? v1 : v0);
-        C.push(f.s, f.s, f.s);
+        dst.pos.push(wx + vv[0], y + top, wz + vv[2]);
+        dst.uv.push(UVC[k][0] ? u1 : u0, UVC[k][1] ? v1 : v0);
+        let ao = 1, sky = 1;
+        if (!lit) {
+          const s1 = vv[f.a1] * 2 - 1, s2 = vv[f.a2] * 2 - 1;
+          const o1 = [0, 0, 0], o2 = [0, 0, 0]; o1[f.a1] = s1; o2[f.a2] = s2;
+          const c1 = OCC[world.get(nx + o1[0], ny + o1[1], nz + o1[2])];
+          const c2 = OCC[world.get(nx + o2[0], ny + o2[1], nz + o2[2])];
+          const c3 = OCC[world.get(nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2])];
+          const lv = (c1 >= 1 && c2 >= 1) ? 0 : 3 - (c1 + c2 + c3);
+          ao = 0.5 + 0.5 * Math.max(0, Math.min(1, lv / 3)) ** 0.8;
+          sky = (skyAt(nx, ny, nz) + skyAt(nx + o1[0], ny + o1[1], nz + o1[2]) + skyAt(nx + o2[0], ny + o2[1], nz + o2[2]) + skyAt(nx + o1[0] + o2[0], ny + o1[1] + o2[1], nz + o1[2] + o2[2])) / 4;
+        }
+        const sun = shadowed ? shadowK : 1;
+        const l = lit ? 1 : f.s * ao * sky * sun;
+        // 受光面偏暖,背光/阴影偏冷
+        const warm = Math.max(0, Math.min(1, (f.s - 0.5) * 2 * sky * sun));
+        const r = (TINT_SHADE[0] + (TINT_SUN[0] - TINT_SHADE[0]) * warm) * l * emit;
+        const g = (TINT_SHADE[1] + (TINT_SUN[1] - TINT_SHADE[1]) * warm) * l * emit;
+        const b2 = (TINT_SHADE[2] + (TINT_SUN[2] - TINT_SHADE[2]) * warm) * l * emit;
+        dst.col.push(r, g, b2); br[k] = l; 
       }
-      I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      // 选对角线: 连接较亮的一对顶点,避免 AO 出现斜条纹
+      if (br[0] + br[2] >= br[1] + br[3]) dst.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      else dst.idx.push(base, base + 1, base + 3, base + 1, base + 2, base + 3);
     }
   }
-  const mk = (p, u, c, i) => {
-    if (!i.length) return null;
+  const mk = ({ pos, uv, col, idx }) => {
+    if (!idx.length) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-    g.setIndex(i);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setIndex(idx);
     g.computeBoundingSphere();
     return g;
   };
-  return { solid: mk(pos, uv, col, idx), water: mk(wpos, wuv, wcol, widx) };
+  return { solid: mk(P.s), water: mk(P.w), lava: mk(P.l) };
 }
 
 // 管理场景中的区块网格
@@ -430,19 +506,61 @@ export class WorldRenderer {
     this.scene = scene; this.world = world;
     const atlas = getAtlas();
     this.matSolid = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true, alphaTest: 0.1 });
-    this.matLiquid = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false });
+    this.matLiquid = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
+    this.matLava = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true });
+    this.uTime = { value: 0 };
+    const anim = (mat, wave, shimmer) => {
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uTime = this.uTime;
+        sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
+          float topS = step(0.8, fract(position.y)) * step(fract(position.y), 0.95);
+          transformed.y += topS * (sin(position.x * 1.9 + uTime * 1.6) + cos(position.z * 1.6 + uTime * 1.2)) * ${wave};`);
+        sh.fragmentShader = 'uniform float uTime;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+          vec2 wuv = vMapUv + vec2(sin(vMapUv.y * 380.0 + uTime * 1.3), cos(vMapUv.x * 340.0 + uTime * 1.1)) * 0.0011;
+          vec4 sampledDiffuseColor = texture2D(map, wuv);
+          float tw = 0.5 + 0.5 * sin(vMapUv.x * 900.0 + vMapUv.y * 700.0 + uTime * 2.4);
+          sampledDiffuseColor.rgb *= 1.0 + tw * ${shimmer};
+          diffuseColor *= sampledDiffuseColor;`);
+      };
+    };
+    anim(this.matLiquid, '0.028', '0.18'); anim(this.matLava, '0.02', '0.3');
     this.meshes = new Map();
     this.dirty = new Set();
     this.group = new THREE.Group();
     scene.add(this.group);
+    this.hooks = null; this.rocketGroup = null; this.rocketSig = null; this.rocketDirty = true;
+    world.rocketSet = null;
     world.onDirty = (cx, cz) => {
       if (cx < 0 || cz < 0 || cx >= world.nc || cz >= world.nc) return;
       this.dirty.add(cx + cz * world.nc);
+      if (world.pad && Math.abs(cx - (world.pad.x >> 4)) <= 1 && Math.abs(cz - (world.pad.z >> 4)) <= 1) this.rocketDirty = true;
     };
     for (let i = 0; i < world.nc * world.nc; i++) this.dirty.add(i);
     this.total = this.dirty.size;
   }
+  // 发射台上的火箭: 用平滑模型代替方块显示
+  refreshRocket() {
+    this.rocketDirty = false;
+    const w = this.world, pd = w.pad, h = this.hooks; if (!pd || !h) return;
+    const blocks = new Map();
+    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) {
+      if (BLOCKS[w.get(pd.x + dx, pd.y + 1, pd.z + dz)].key !== 'engine') continue;
+      for (const b of h.scan(w, pd.x + dx, pd.y + 1, pd.z + dz).blocks) blocks.set(b.x + ',' + b.y + ',' + b.z, b);
+    }
+    const sig = [...blocks.keys()].sort().join(';');
+    if (sig === this.rocketSig) return;
+    this.rocketSig = sig; w.rocketSet = blocks.size ? new Set(blocks.keys()) : null;
+    if (this.rocketGroup) { this.scene.remove(this.rocketGroup); this.rocketGroup = null; }
+    if (blocks.size) {
+      const g = h.build([...blocks.values()].map((b) => ({ dx: b.x - pd.x, dy: b.y - pd.y, dz: b.z - pd.z, id: b.id })));
+      g.position.set(pd.x, pd.y, pd.z); this.scene.add(g); this.rocketGroup = g;
+    }
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) { const cx = (pd.x >> 4) + dx, cz = (pd.z >> 4) + dz; if (cx >= 0 && cz >= 0 && cx < w.nc && cz < w.nc) this.dirty.add(cx + cz * w.nc); }
+  }
   update(px, pz, budget = 3) {
+    this.uTime.value = performance.now() / 1000;
+    if (this.rocketDirty && this.hooks) this.refreshRocket();
+    if (this.rocketGroup) this.hooks.anim(this.rocketGroup, this.uTime.value);
     if (!this.dirty.size) return;
     const list = [...this.dirty].map((i) => {
       const cx = i % this.world.nc, cz = Math.floor(i / this.world.nc);
@@ -451,9 +569,10 @@ export class WorldRenderer {
     for (const { i, cx, cz } of list) {
       this.dirty.delete(i);
       this.remove(i);
-      const { solid, water } = buildChunk(this.world, cx, cz);
+      const { solid, water, lava } = buildChunk(this.world, cx, cz);
       const entry = [];
       if (solid) { const m = new THREE.Mesh(solid, this.matSolid); this.group.add(m); entry.push(m); }
+      if (lava) { const m = new THREE.Mesh(lava, this.matLava); this.group.add(m); entry.push(m); }
       if (water) { const m = new THREE.Mesh(water, this.matLiquid); m.renderOrder = 1; this.group.add(m); entry.push(m); }
       this.meshes.set(i, entry);
     }
@@ -465,5 +584,5 @@ export class WorldRenderer {
     this.meshes.delete(i);
   }
   get progress() { return 1 - this.dirty.size / this.total; }
-  dispose() { for (const i of [...this.meshes.keys()]) this.remove(i); this.scene.remove(this.group); }
+  dispose() { for (const i of [...this.meshes.keys()]) this.remove(i); this.scene.remove(this.group); if (this.rocketGroup) this.scene.remove(this.rocketGroup); this.world.rocketSet = null; }
 }

@@ -4,7 +4,7 @@ import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
 import { HELP } from './help.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
-import { B, BLOCKS } from './blocks.js';
+import { B, BLOCKS, blockSound, blockColor } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
 import { Player } from './player.js';
@@ -15,7 +15,9 @@ import { PlayerModel, paintSkin, canvasFromImage, loadSkinSettings, loadCustomPn
 import { Creator } from './creator.js';
 import { Space, BODIES } from './space.js';
 import { Cinematic } from './flight.js';
-import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_KEYS, THRUST_PER_ENGINE } from './rocket.js';
+import { Sky } from './sky.js';
+import { Post, PointFX } from './fx.js';
+import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_KEYS, THRUST_PER_ENGINE, initRocketEnv, buildRocketMesh, setFlames } from './rocket.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -66,6 +68,7 @@ class Game {
     this.canvas = $('game');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    initRocketEnv(this.renderer);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 600);
     this.inv = new Inventory(36);
@@ -112,19 +115,55 @@ class Game {
 
   // ---------- 场景 ----------
   makeSky() {
-    // 星空
-    const n = 1500, p = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const v = new THREE.Vector3().randomDirection().multiplyScalar(450);
-      p.set([v.x, v.y, v.z], i * 3);
+    this.sky = new Sky(this.scene);
+    this.post = new Post(this.renderer);
+    this.fx = {
+      fire: new PointFX(this.scene, { max: 1600 }),
+      smoke: new PointFX(this.scene, { max: 900, additive: false }),
+      debris: new PointFX(this.scene, { max: 600, additive: false, square: true }),
+    };
+    // 只有火箭 (标准材质) 吃这些灯光; 方块世界自带烘焙光照
+    const sd = this.sky.u.uSunDir.value;
+    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 3.2); this.sunLight.position.copy(sd).multiplyScalar(100); this.scene.add(this.sunLight);
+    this.scene.add(new THREE.HemisphereLight(0xbfdfff, 0x6a5a48, 0.9));
+    this.time = 0;
+    let q = 'high'; try { q = localStorage.getItem('rockets_quality') || 'high'; } catch (e) { /* 忽略 */ }
+    this.quality = q; if (q !== 'high') this.post.setQuality(q);
+    this._fps = { n: 0, t: 0, low: 0 };
+  }
+  setQuality(q) {
+    this.quality = q; this.post.setQuality(q); this.resize();
+    try { localStorage.setItem('rockets_quality', q); } catch (e) { /* 忽略 */ }
+    const n = { high: '高', medium: '中', low: '低' }[q]; const b = $('p-quality'); if (b) b.textContent = '🎞 画质: ' + n;
+  }
+  cycleQuality() { this.setQuality({ high: 'medium', medium: 'low', low: 'high' }[this.quality]); }
+  // 自动降画质: 连续几秒帧率太低就降一档
+  watchFps(dt) {
+    if (this._noAuto === undefined) this._noAuto = new URLSearchParams(location.search).has('noauto');
+    if (this._noAuto) return;
+    const f = this._fps; f.n++; f.t += dt;
+    if (f.t >= 2) {
+      const fps = f.n / f.t; f.n = 0; f.t = 0;
+      if (fps < 22 && this.quality !== 'low') { if (++f.low >= 2) { f.low = 0; this.setQuality(this.quality === 'high' ? 'medium' : 'low'); this.toast('帧率偏低,已自动降低画质 (暂停菜单里可以改)', 3200); } } else f.low = 0;
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
-    this.scene.add(this.stars);
-    // 太阳
-    this.sun = new THREE.Mesh(new THREE.BoxGeometry(40, 40, 1), new THREE.MeshBasicMaterial({ color: 0xfff2a0, fog: false }));
-    this.sun.position.set(250, 300, -250); this.sun.lookAt(0, 0, 0);
-    this.scene.add(this.sun);
+  }
+  // 黑屏淡入 (切换场景时遮住硬切)
+  fadeIn(ms = 900) { const e = $('fade'); e.style.transition = 'none'; e.style.opacity = 1; void e.offsetWidth; e.style.transition = `opacity ${ms}ms ease`; e.style.opacity = 0; }
+  fade(v) { const e = $('fade'); e.style.transition = 'opacity .45s ease'; e.style.opacity = v; }
+  // 方块碎屑
+  breakFX(x, y, z, key, n = 22) {
+    const c = blockColor(key), d = this.fx.debris;
+    for (let i = 0; i < n; i++) {
+      const k = 0.75 + Math.random() * 0.5;
+      d.emit(x + 0.2 + Math.random() * 0.6, y + 0.2 + Math.random() * 0.6, z + 0.2 + Math.random() * 0.6, (Math.random() - 0.5) * 5, Math.random() * 4 + 1, (Math.random() - 0.5) * 5, 0.5 + Math.random() * 0.5, 0.16, 0.1, [c[0] * k, c[1] * k, c[2] * k], [c[0] * k * 0.7, c[1] * k * 0.7, c[2] * k * 0.7], 1, 0.4, 22);
+    }
+  }
+  // 每帧: 天空跟随相机、粒子更新、返回后处理渲染
+  // (旧注释位置) 每帧: 天空跟随相机、粒子更新、返回后处理渲染
+  drawScene(scene, camera, dt) {
+    const h = this.renderer.domElement.clientHeight || innerHeight;
+    for (const f of Object.values(this.fx)) { f.setView(camera, h); f.update(dt); }
+    this.post.render(scene, camera, dt);
   }
 
   loadPlanet(id) {
@@ -139,15 +178,19 @@ class Game {
     }
     this.world = this.worlds[id];
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
+    this.worldRenderer.hooks = { scan: scanRocket, build: (rel) => { const g = buildRocketMesh(rel); for (const e of g.userData.engines) e.outer.visible = e.inner.visible = e.glow.visible = false; return g; }, anim: (g, t) => setFlames(g, 0, t) };
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
     this.restoreSky();
   }
   restoreSky() {
     const planet = this.planet;
-    this.scene.background = new THREE.Color(planet.sky);
-    this.scene.fog = new THREE.Fog(planet.fog, planet.fogNear, planet.fogFar);
-    this.stars.visible = planet.atmosphere < 0.5;
-    this.sun.scale.setScalar(planet.sunSize ?? (planet.id === 'mars' ? 0.7 : planet.id === 'venus' ? 1.4 : 1));
+    this.scene.background = null;
+    this.sky.setPlanet(planet.id);
+    this.scene.fog = new THREE.Fog(this.sky.hor.clone(), planet.fogNear, planet.fogFar);
+    const day = planet.sun > 0.05 || planet.atmosphere < 0.5;
+    this.sunLight.intensity = day ? 3.2 * Math.max(0.4, Math.min(1.4, planet.sun)) : 1.6;
+    this.post.bloomBase = planet.id === 'venus' ? 0.6 : 0.4;
+    if (this.mode !== 'menu') { sfx.setMood(planet.id); sfx.setAmbience(planet.id); }
   }
   // 非地球星球需要在出生点旁建一个发射台
   ensurePad(world) {
@@ -183,6 +226,13 @@ class Game {
     if (this.hasSave()) $('btn-continue').classList.remove('hidden');
     $('btn-continue').onclick = () => this.start(true);
     addEventListener('beforeunload', () => this.save());
+    const wake = () => { if (!sfx.ready) { sfx.init(); if (this.mode === 'menu') { sfx.setMood('menu'); sfx.setAmbience('menu'); } } };
+    addEventListener('pointerdown', wake); addEventListener('keydown', wake);
+    document.addEventListener('click', (e) => { if (e.target.closest('button, .slot, .bk, .dst')) sfx.click(); }, true);
+    let lastHover = null;
+    document.addEventListener('mouseover', (e) => { const b = e.target.closest('button'); if (b && b !== lastHover) { lastHover = b; sfx.hover(); } else if (!b) lastHover = null; });
+    $('p-quality').onclick = () => this.cycleQuality();
+    $('p-music').onclick = () => { const on = sfx.toggleMusic(); $('p-music').textContent = '🎵 音乐: ' + (on ? '开' : '关'); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     $('p-resume').addEventListener('mousedown', (e) => { e.preventDefault(); this.resumeFromPause(e.button); });
     $('p-save').onclick = () => {
@@ -265,7 +315,7 @@ class Game {
     if (opened.length) msg += ` 已解锁: ${opened.join('、')}`;
     if (waiting.length) msg += `  ${waiting.join('、')}`;
     if (!nxt.length) msg += ' 你走到了太阳系的尽头!';
-    this.toast(msg, 9000); sfx.beep(); this.save();
+    this.toast(msg, 9000); sfx.quest(); this.save();
   }
 
   // ---------- 玩法手册 ----------
@@ -338,12 +388,12 @@ class Game {
   }
 
   openUI(kind, furnaceKey) {
-    this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    this.mode = 'ui'; this.mouse.left = this.mouse.right = false; sfx.open();
     document.exitPointerLock();
     this.ui.show(kind, furnaceKey);
   }
   closeUI() {
-    this.ui.hide(); this.renderHotbar();
+    sfx.close(); this.ui.hide(); this.renderHotbar();
     $('launch').classList.add('hidden'); this.scan = null; this.save();
     if (this.noLock) { this.mode = 'play'; return; }
     this.mode = 'pause';
@@ -370,7 +420,7 @@ class Game {
   }
 
   async start(cont = false, quick = false) {
-    sfx.init();
+    sfx.init(); this.removeMenuRocket(); sfx.setMood(this.planetId); sfx.setAmbience(this.planetId);
     if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
     else if (!quick && this.hasSave() && !this._confirmNew) {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
@@ -406,6 +456,7 @@ class Game {
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h, false);
+    if (this.post) this.post.resize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     if (this.space) { this.space.camera.aspect = w / h; this.space.camera.updateProjectionMatrix(); }
   }
@@ -417,7 +468,7 @@ class Game {
     this.hit = hit;
     // 目标方块线框
     if (!this.outline) {
-      this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)), new THREE.LineBasicMaterial({ color: 0x000000 }));
+      this.outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.002, 1.002, 1.002)), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
       this.scene.add(this.outline);
     }
     this.outline.visible = !!hit;
@@ -447,6 +498,8 @@ class Game {
       const slow = !match && def.need >= 1 ? 1.5 : 1;  // 该用工具却徒手: 慢一些
       const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8) * slow) / mult;
       this.mining.t += dt;
+      this._mineT = (this._mineT || 0) - dt;
+      if (this._mineT <= 0) { this._mineT = 0.24; sfx.mine(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 3); }
       wrap.style.display = 'block'; bar.style.width = Math.min(1, this.mining.t / need) * 100 + '%';
       if (this.mining.t >= need) {
         const fk = hit.x + ',' + hit.y + ',' + hit.z;
@@ -458,10 +511,10 @@ class Game {
         this.world.set(hit.x, hit.y, hit.z, B.air);
         this.stats.mined[def.key] = (this.stats.mined[def.key] || 0) + (harvest ? 1 : 0);
         if (harvest && def.keyFor) this.onKeyItem(def.keyFor);
-        if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
+        if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); sfx.pickup(); }
         else if (!harvest) this.toast(UI.needTool);
         if (match) this.inv.damage(this.selected, 1);
-        this.mining = null; sfx.break();
+        this.mining = null; sfx.break(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 26);
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
 
@@ -491,7 +544,7 @@ class Game {
           if (target.key === 'nep_sea') this.stats.placedSea = (this.stats.placedSea || 0) + 1;
           this.stats.placedBlocks = (this.stats.placedBlocks || 0) + 1;
           this.world.set(x, y, z, ITEMS[slot.item].block);
-          this.inv.takeFrom(this.selected, 1); sfx.place();
+          this.inv.takeFrom(this.selected, 1); sfx.place(blockSound(BLOCKS[ITEMS[slot.item].block].key));
         }
       }
     }
@@ -559,6 +612,7 @@ class Game {
   enterSpace() {
     const r = this.rocket;
     this.cine.stop();
+    this.fadeIn(1100); sfx.setMood('space'); sfx.setAmbience('space'); this.post.bloomBase = 0.5;
     this.mode = 'space';
     $('hud').classList.remove('cinema'); $('hud').classList.add('space');
     $('space-hud').classList.remove('hidden');
@@ -588,6 +642,7 @@ class Game {
     if (!this.isUnlocked(b.planet)) { this.toast(`🔒 ${b.name}还没解锁 — 需要先完成: ${this.lockReason(b.planet)}`, 4000); return; }
     const planet = PLANETS[b.planet], cost = landingCost(planet);
     if (sh.fuel < cost) { this.toast(`${S.noFuelLand} (${cost})`); return; }
+    this.fadeIn(1000); sfx.whoosh();
     sh.fuel -= cost; this.rocket.fuel = sh.fuel;
     this.rocket.oxyLeft = sh.oxy;
     sp.ap = false;
@@ -626,6 +681,7 @@ class Game {
   }
   onShipDeath(reason) { this.showDeath(S.dead[reason] || S.dead.hurt); }
   showDeath(text) {
+    sfx.die(); this.post.hurt = 0;
     this.mode = 'dead'; document.exitPointerLock(); this.mouse.left = this.mouse.right = false;
     $('death-title').textContent = text;
     $('death-sub').textContent = `${S.checkpoint}: ${PLANETS[this.checkpoint?.planet || 'earth'].name}`;
@@ -667,7 +723,7 @@ class Game {
   // ---------- 自动演示: 火箭自己飞 ----------
   capt(main, sub = '') { $('caption').innerHTML = main ? main + (sub ? `<small>${sub}</small>` : '') : ''; }
   async startDemo() {
-    sfx.init();
+    sfx.init(); this.removeMenuRocket(); sfx.setMood('earth'); sfx.setAmbience('earth');
     this.noSave = true; this.noLock = true; this.unlockAll = true;
     this.demo = { route: ['moon', 'mars', 'venus', 'earth'], i: 0, t: 0, landing: false };
     this.space.demo = true;
@@ -852,40 +908,105 @@ class Game {
     }).join('');
   }
 
+  // 脚步声、起跳 / 落地 / 入水声,水下滤波
+  playFeel(dt, p, wasGround, wasWater) {
+    const sp = Math.hypot(p.vel.x, p.vel.z), under = (x, y, z) => BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))];
+    const below = under(p.pos.x, p.pos.y - 0.2, p.pos.z), mat = blockSound(below.key);
+    if (p.onGround && !p.fly && sp > 0.6) {
+      const run = !!(p.keys.ControlLeft || p.keys.ControlRight);
+      this._stepD = (this._stepD || 0) + sp * dt;
+      if (this._stepD > (run ? 3.0 : 2.15)) { this._stepD = 0; sfx.step(mat, run); }
+    }
+    if (wasGround && !p.onGround && p.vel.y > 1) sfx.jump();
+    if (!wasGround && p.onGround && p.landSpeed && -p.landSpeed > 5) { sfx.land(-p.landSpeed, mat); this._dip = Math.min(0.25, -p.landSpeed * 0.012); }
+    if (!wasWater && p.inWater) sfx.splash(Math.min(1.5, 0.5 + Math.abs(p.vel.y) * 0.08));
+    if (!!p.headInWater !== !!this._under) { this._under = !!p.headInWater; sfx.setUnderwater(this._under); }
+  }
+  // 镜头: 疾跑时视野拉宽、走路轻微起伏、落地下沉
+  cameraFeel(dt) {
+    const p = this.player, cam = this.camera;
+    const sp = Math.hypot(p.vel.x, p.vel.z), run = !!(p.keys.ControlLeft || p.keys.ControlRight) && sp > 4;
+    const fov = 75 + (run ? 7 : 0) + (p.fly ? 3 : 0);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
+    if (this.third === 0) {
+      this._bob = (this._bob || 0) + (p.onGround ? sp : 0) * dt * 1.5;
+      const k = p.onGround ? Math.min(1, sp / 5) : 0;
+      this._dip = (this._dip || 0) * Math.max(0, 1 - dt * 7);
+      cam.position.y += Math.sin(this._bob * 6.2) * 0.028 * k - (this._dip || 0);
+      cam.position.x += Math.cos(this._bob * 3.1) * 0.012 * k * Math.cos(p.yaw);
+    }
+  }
+  // 主菜单: 镜头绕着发射台上的火箭缓缓转圈
+  menuFrame(dt) {
+    this.time += dt;
+    const pd = this.world.pad;
+    if (!this.menuRocket && pd) {
+      const rel = [];
+      for (const dx of [-1, 0, 1]) rel.push({ dx, dy: 1, dz: 0, id: B.engine });
+      for (const [dy, k] of [[2, 'fuel_tank'], [3, 'fuel_tank'], [4, 'oxy_tank'], [5, 'oxy_tank'], [6, 'heat_shield'], [7, 'cockpit']]) rel.push({ dx: 0, dy, dz: 0, id: B[k] });
+      rel.push({ dx: 1, dy: 6, dz: 0, id: B.heat_shield }, { dx: -1, dy: 6, dz: 0, id: B.heat_shield }, { dx: 1, dy: 2, dz: 0, id: B.fin }, { dx: -1, dy: 2, dz: 0, id: B.fin });
+      this.menuRocket = buildRocketMesh(rel); this.menuRocket.position.set(pd.x, pd.y, pd.z); this.scene.add(this.menuRocket);
+      for (const e of this.menuRocket.userData.engines) { e.outer.visible = e.inner.visible = e.glow.visible = false; }
+    }
+    const a = this.time * 0.07 + 0.6;
+    const cx = pd ? pd.x + 0.5 : this.player.pos.x, cz = pd ? pd.z + 0.5 : this.player.pos.z, cy = pd ? pd.y : this.player.pos.y;
+    this.camera.fov = 48; this.camera.updateProjectionMatrix();
+    const solid = (x, y, z) => { const d = BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))]; return d.opaque || d.key === 'leaves'; };
+    const tgt = new THREE.Vector3(cx, cy + 4.2, cz);
+    let best = null;
+    for (let k = 0; k < 64 && !best; k++) {            // 找一个视线不被树挡住的角度
+      const ang = a + k * 0.1, ox = cx + Math.cos(ang) * 27, oz = cz + Math.sin(ang) * 27;
+      let oy = cy + 7 + Math.sin(this.time * 0.15) * 1.0;
+      for (let j = 0; j < 20 && solid(ox, oy, oz); j++) oy += 1;
+      let clear = true;
+      for (const [dx, dz] of [[3, 0], [-3, 0], [0, 3], [0, -3], [2, 2], [-2, -2], [2, -2], [-2, 2]]) if (solid(ox + dx, oy, oz + dz) || solid(ox + dx, oy - 2, oz + dz)) clear = false;
+      for (let i = 1; i < 9 && clear; i++) { const t = i / 9; if (solid(ox + (tgt.x - ox) * t, oy + (tgt.y - oy) * t, oz + (tgt.z - oz) * t)) clear = false; }
+      if (clear) best = new THREE.Vector3(ox, oy, oz);
+    }
+    if (!best) best = new THREE.Vector3(cx + 27, cy + 14, cz);
+    if (!this._menuP) this._menuP = best.clone(); else this._menuP.lerp(best, Math.min(1, dt * 1.5));
+    this.camera.position.copy(this._menuP);
+    const dir = tgt.clone().sub(this._menuP).normalize(), right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+    this.camera.lookAt(tgt.clone().addScaledVector(right, -10));   // 火箭放在画面右侧,给菜单留位置
+    this.worldRenderer.update(cx, cz, 6);
+    this.sky.update(this.camera, this.time);
+    if (this.menuRocket) this.menuRocket.userData.navLights.forEach((sp) => { const t = (this.time * 1.1 + sp.userData.ph) % 1.5; sp.material.opacity = t < 0.16 ? 1 : 0; sp.scale.setScalar(0.5); });
+    this.drawScene(this.scene, this.camera, dt);
+  }
+  removeMenuRocket() { if (this.menuRocket) { this.scene.remove(this.menuRocket); this.menuRocket = null; } this.camera.fov = 75; this.camera.updateProjectionMatrix(); }
+
   // ---------- 主循环 ----------
   frame() {
-    const dt = this.clock.getDelta();
+    const dt = Math.min(this.clock.getDelta(), 0.1);
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';
-      this.renderer.render(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera);
+      this.drawScene(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera, 0.016);
       return;
     }
     if (this.mode === 'space') {
       if (this.demo) this.demoSpaceTick(dt);
       this.space.update(dt, this.demo ? {} : this.player.keys);
-      sfx.rocket(this.space.ship ? this.space.ship.thrust * 0.8 : 0);
+      sfx.rocketMix({ power: this.space.ship ? this.space.ship.thrust * 0.7 : 0, vac: 1 });
+      this.post.blur = 0; this.post.hurt = 0;
       this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
       this.space.drawMap();
-      this.stars.position.copy(this.camera.position);
-      this.renderer.render(this.space.scene, this.space.camera);
+      this.drawScene(this.space.scene, this.space.camera, dt);
       return;
     }
     this.space.updateBodies(dt);
+    if (this.mode === 'menu') { this.menuFrame(dt); return; }
     if (this.mode === 'demowait') {
       this.demoWait(dt);
       this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
-      this.stars.position.copy(this.camera.position);
-      this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250)); this.sun.lookAt(this.camera.position);
-      this.renderer.render(this.scene, this.camera);
+      this.time += dt; this.sky.update(this.camera, this.time);
+      this.drawScene(this.scene, this.camera, dt);
       return;
     }
     if (this.mode === 'ascent' || this.mode === 'descent') {
       this.cine.update(dt);
-      sfx.rocket(this.cine.power || 0);
       this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 6);
-      this.stars.position.copy(this.camera.position);
-      this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250)); this.sun.lookAt(this.camera.position);
-      this.renderer.render(this.scene, this.camera);
+      this.time += dt; this.sky.update(this.camera, this.time);
+      this.drawScene(this.scene, this.camera, dt);
       return;
     }
     if (this.mode === 'play') {
@@ -894,10 +1015,14 @@ class Game {
         p.yaw += ((k.ArrowLeft ? 1 : 0) - (k.ArrowRight ? 1 : 0)) * 2.2 * dt;
         p.pitch = Math.max(-1.55, Math.min(1.55, p.pitch + ((k.ArrowUp ? 1 : 0) - (k.ArrowDown ? 1 : 0)) * 1.6 * dt));
       }
-      this.player.update(dt, this.planet.gravity);
+      const pl0 = this.player, wasGround = pl0.onGround, wasWater = pl0.inWater;
+      pl0.update(dt, this.planet.gravity);
+      this.playFeel(dt, pl0, wasGround, wasWater);
       this.updateVitals(dt);
       this.handleInteraction(dt);
+      this.post.hurt = Math.min(1, this.hurtFlash * 1.6);
     }
+    this.watchFps(dt);
     this._vT = (this._vT || 0) + dt;
     if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this.renderGuide(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
     for (const f of this.furnaces.values()) f.tick(dt);
@@ -907,6 +1032,7 @@ class Game {
     this._mapT += dt; if (this._mapT > 0.25 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
+    if (this.mode === 'play') this.cameraFeel(dt);
     this.model.root.visible = this.third > 0;
     if (this.third > 0) {
       const pl = this.player;
@@ -914,15 +1040,12 @@ class Game {
       this.model.root.rotation.y = pl.yaw;
       this.model.animate(dt, Math.hypot(pl.vel.x, pl.vel.z), pl.pitch);
     }
-    // 天空物体跟随相机
-    this.stars.position.copy(this.camera.position);
-    this.sun.position.copy(this.camera.position).add(new THREE.Vector3(250, 300, -250));
-    this.sun.lookAt(this.camera.position);
+    this.time += dt; this.sky.update(this.camera, this.time);
     const p = this.player.pos;
     const gy = this.world.surfaceY(Math.floor(p.x), Math.floor(p.z)), dep = gy - Math.floor(p.y);
     const depthTxt = dep >= 1 ? `<br><b style="color:#ffd34a">⛏ 地面下 ${dep} 格</b>` : (p.y - gy > 2 ? `<br>高出地面 ${Math.floor(p.y - gy - 1)} 格` : '');
     $('info').innerHTML = `${this.planet.name}${depthTxt}<br><span style="opacity:.7">X ${p.x.toFixed(0)}  Y ${p.y.toFixed(0)}  Z ${p.z.toFixed(0)}</span>`;
-    this.renderer.render(this.scene, this.camera);
+    this.drawScene(this.scene, this.camera, dt);
   }
 }
 

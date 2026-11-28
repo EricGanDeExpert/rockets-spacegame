@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { buildRocketMesh, setFlames } from './rocket.js';
+import { buildRocketMesh, setFlames, engineWorld } from './rocket.js';
+import { Sky } from './sky.js';
+import { PointFX, glowTexture } from './fx.js';
+import { sfx } from './audio.js';
 import { S } from './zh.js';
 import { mulberry32 } from './noise.js';
 
@@ -23,37 +26,144 @@ export const BURN_AUTO = 0.3;      // 自动航行耗油
 
 export const heatFlux = (d) => (400 / Math.max(d, 1)) ** 2; // 地球轨道 = 1
 
-function planetTexture(b) {
-  const c = document.createElement('canvas'); c.width = 32; c.height = 16;
-  const x = c.getContext('2d'); const rnd = mulberry32(b.id.length * 97 + b.r);
-  const [r, g, bl] = b.color;
-  for (let j = 0; j < 16; j++) for (let i = 0; i < 32; i++) {
-    let f = 0.85 + rnd() * 0.3, col = [r, g, bl];
-    if (b.id === 'earth') { const land = Math.sin(i * 0.9 + j * 0.3) + Math.sin(i * 0.37 - j * 0.8) > 0.9; col = land ? [70, 150, 60] : [40, 100, 200]; if (j < 2 || j > 13) col = [235, 240, 250]; }
-    if (b.id === 'venus') f *= 0.9 + 0.2 * Math.sin(j * 1.3);
-    if (b.id === 'mars' && j < 2) col = [240, 240, 245];
-    if (b.id === 'jupiter') { const band = Math.sin(j * 1.4) > 0.2; col = band ? [215, 160, 105] : [235, 215, 185]; if (i > 18 && i < 23 && j > 8 && j < 11) col = [190, 70, 50]; }
-    if (b.id === 'saturn') col = Math.sin(j * 1.7) > 0 ? [230, 210, 150] : [205, 180, 125];
-    if (b.id === 'uranus') col = [140 + (j % 3) * 6, 225, 230];
-    if (b.id === 'neptune') { col = [40, 70, 190]; if ((i * 3 + j * 7) % 23 === 0) col = [150, 180, 250]; }
-    x.fillStyle = `rgb(${col[0] * f | 0},${col[1] * f | 0},${col[2] * f | 0})`; x.fillRect(i, j, 1, 1);
+// ---------- 着色器 ----------
+const PLANET_V = `
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const PLANET_F = `
+precision highp float;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+uniform sampler2D uMap; uniform vec3 uAtmo; uniform float uAtmoAmt, uSunI, uSpec, uAmb, uCloud;
+uniform vec3 uSun;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main(){
+  vec3 N = normalize(vN), L = normalize(uSun - vW), V = normalize(cameraPosition - vW);
+  float ndl = dot(N, L);
+  vec4 tex = texture2D(uMap, vUv);
+  vec3 alb = tex.rgb;
+  float diff = smoothstep(-0.06, 0.55, ndl);
+  vec3 col = alb * (diff * uSunI * 1.55 + uAmb);
+  // 晨昏线暖色
+  float twi = exp(-pow(ndl / 0.16, 2.0));
+  col += uAtmo * twi * uAtmoAmt * 0.22 * alb * uSunI;
+  // 海面高光 (蓝色区域)
+  float ocean = clamp((alb.b - alb.r * 1.4) * 6.0, 0.0, 1.0);
+  vec3 H = normalize(L + V);
+  col += vec3(1.0, 0.95, 0.85) * pow(max(dot(N, H), 0.0), 120.0) * uSpec * ocean * uSunI * 1.6;
+  // 夜面城市灯光 (地球)
+  if (uSpec > 0.0) { float land = 1.0 - ocean; float cl = step(0.62, h(floor(vUv * vec2(70.0, 35.0)))); float city = step(0.9, h(floor(vUv * vec2(1100.0, 550.0)))) * land * smoothstep(0.15, -0.2, ndl) * cl; col += vec3(1.0, 0.72, 0.38) * city * 1.1; }
+  // 大气边缘光
+  float fr = pow(1.0 - max(dot(N, V), 0.0), 2.6);
+  col += uAtmo * fr * uAtmoAmt * (0.1 + 0.9 * smoothstep(-0.25, 0.5, ndl)) * uSunI;
+  gl_FragColor = vec4(col, 1.0);
+}`;
+const CLOUD_F = `
+precision highp float;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+uniform sampler2D uMap; uniform vec3 uSun;
+void main(){
+  vec3 N = normalize(vN), L = normalize(uSun - vW);
+  float a = texture2D(uMap, vUv).a;
+  float ndl = smoothstep(-0.1, 0.5, dot(N, L));
+  gl_FragColor = vec4(vec3(1.0) * (ndl * 1.5 + 0.015), a * 0.92);
+}`;
+const ATMO_F = `
+precision highp float;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+uniform vec3 uAtmo, uSun; uniform float uAmt, uPow;
+void main(){
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW), L = normalize(uSun - vW);
+  float ndv = max(dot(N, V), 0.0);
+  float fr = pow(1.0 - ndv, uPow) * smoothstep(0.0, 0.28, ndv);
+  float lit = 0.12 + 0.88 * smoothstep(-0.35, 0.45, dot(N, L));
+  gl_FragColor = vec4(uAtmo * fr * lit * uAmt, fr * lit);
+}`;
+const RING_F = `
+precision highp float;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+uniform sampler2D uMap; uniform vec3 uSun, uC; uniform float uR;
+void main(){
+  vec4 t = texture2D(uMap, vec2(vUv.x, 0.5));
+  vec3 L = normalize(uSun - vW);
+  float tt = dot(uC - vW, L); float shadow = 0.0;
+  if (tt > 0.0) { float d = length(vW + L * tt - uC); shadow = smoothstep(uR * 1.02, uR * 0.92, d); }
+  vec3 V = normalize(cameraPosition - vW);
+  float lit = 0.5 + 0.5 * abs(dot(normalize(vN), L));
+  vec3 col = t.rgb * (1.0 - shadow * 0.93) * lit * 1.5;
+  gl_FragColor = vec4(col, t.a * (1.0 - shadow * 0.55));
+}`;
+const SUN_F = `
+precision highp float;
+varying vec2 vUv; varying vec3 vN; varying vec3 vW;
+uniform float uTime;
+float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(h(i), h(i+vec3(1,0,0)), f.x), mix(h(i+vec3(0,1,0)), h(i+vec3(1,1,0)), f.x), f.y), mix(mix(h(i+vec3(0,0,1)), h(i+vec3(1,0,1)), f.x), mix(h(i+vec3(0,1,1)), h(i+vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vn(p); p = p * 2.1 + 3.3; a *= 0.5; } return s; }
+void main(){
+  vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+  vec3 p = N * 2.4;
+  float n = fbm(p + vec3(0.0, uTime * 0.035, 0.0));
+  float n2 = fbm(p * 2.6 - uTime * 0.05 + n * 1.5);
+  float limb = pow(max(dot(N, V), 0.0), 0.45);
+  vec3 c = mix(vec3(1.0, 0.32, 0.04), vec3(1.0, 0.82, 0.3), n2);
+  c = mix(c, vec3(1.0, 0.98, 0.8), smoothstep(0.55, 0.9, n2));
+  c *= 1.0 - smoothstep(0.66, 0.74, fbm(p * 0.9 + 9.0)) * 0.55;       // 太阳黑子
+  c *= (0.5 + 0.5 * limb);
+  gl_FragColor = vec4(c * 1.6, 1.0);
+}`;
+const DUST_V = `
+attribute vec3 aPos; uniform vec3 uCam; varying float vA;
+void main(){ vec3 p = mod(aPos - uCam + 70.0, 140.0) - 70.0; vA = 1.0 - length(p) / 70.0;
+  vec4 mv = viewMatrix * vec4(uCam + p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = 1.6 + vA * 1.6; }`;
+const DUST_F = `precision highp float; varying float vA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; float a = (1.0 - smoothstep(0.4, 1.0, d)) * vA * 0.55; gl_FragColor = vec4(vec3(0.75, 0.85, 1.0), a); }`;
+
+const ATMO = {
+  earth: { c: [0.32, 0.6, 1.0], amt: 1.0, pow: 2.4, k: 1.07 }, venus: { c: [1.0, 0.76, 0.36], amt: 1.1, pow: 2.2, k: 1.08 },
+  mars: { c: [0.95, 0.58, 0.38], amt: 0.55, pow: 3.0, k: 1.05 }, jupiter: { c: [0.9, 0.7, 0.5], amt: 0.5, pow: 3.0, k: 1.04 },
+  saturn: { c: [0.95, 0.85, 0.6], amt: 0.5, pow: 3.0, k: 1.04 }, uranus: { c: [0.45, 0.92, 0.98], amt: 0.9, pow: 2.4, k: 1.06 },
+  neptune: { c: [0.3, 0.45, 1.0], amt: 1.0, pow: 2.4, k: 1.06 }, moon: null, mercury: null,
+};
+
+function placeholder(color) { const d = new Uint8Array([color[0], color[1], color[2], 255, color[0], color[1], color[2], 255]); const t = new THREE.DataTexture(d, 2, 1, THREE.RGBAFormat); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; }
+function dataTex(buf, W, H) {
+  const t = new THREE.DataTexture(new Uint8Array(buf), W, H, THREE.RGBAFormat);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
+}
+function ringTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 4; const x = c.getContext('2d'), img = x.createImageData(1024, 4), rnd = mulberry32(5);
+  for (let i = 0; i < 1024; i++) {
+    const r = i / 1023; let a = 0, tone = 0.8;
+    if (r < 0.14) a = 0.12 + r * 1.2;                                  // C 环 (淡)
+    else if (r < 0.52) { a = 0.78 + Math.sin(r * 140) * 0.1; tone = 0.85; } // B 环 (亮)
+    else if (r < 0.58) a = 0.02;                                       // 卡西尼缝
+    else if (r < 0.9) { a = 0.6 + Math.sin(r * 90) * 0.12; tone = 0.78; }   // A 环
+    else if (r < 0.93) a = 0.05; else a = 0.28 * (1 - (r - 0.93) * 12);
+    a *= 0.75 + rnd() * 0.25 + Math.sin(r * 400) * 0.05;
+    const col = [232 * tone, 210 * tone, 165 * tone];
+    for (let y = 0; y < 4; y++) { const n = (y * 1024 + i) * 4; img.data[n] = col[0]; img.data[n + 1] = col[1]; img.data[n + 2] = col[2]; img.data[n + 3] = Math.max(0, Math.min(1, a)) * 255; }
   }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  x.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function labelTexture(text, color) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 64; const x = c.getContext('2d');
+  x.font = '600 30px "PingFang SC","Microsoft YaHei",sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowColor = 'rgba(0,0,0,.9)'; x.shadowBlur = 8; x.fillStyle = color; x.fillText(text, 128, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 export class Space {
   constructor(game) {
     this.game = game;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x000005);
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.5, 8000);
+    this.camera = new THREE.PerspectiveCamera(55, 1, 0.3, 9000);
     this.time = 0;
     this.camMode = 0;
     this.warp = 1;
     this.ship = null;
     this.target = null; this.ap = false;
-    this.meshes = {};
+    this.meshes = {}; this.parts = {}; this.labels = {};
+    this.camPos = new THREE.Vector3(); this.roll = 0; this.intro = 1; this.turnIn = 0;
     this.build();
     this.mini = document.getElementById('minimap');
     this.mctx = this.mini.getContext('2d');
@@ -62,37 +172,103 @@ export class Space {
 
   build() {
     const sc = this.scene;
-    // 星空
-    const n = 2500, p = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(3500); p.set([v.x, v.y, v.z], i * 3); }
-    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.8, sizeAttenuation: false, fog: false }));
-    sc.add(this.stars);
-    // 太阳
-    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffd34a }));
+    // 星空 + 银河 (着色器天穹)
+    this.sky = new Sky(sc); this.sky.setSpace(1); this.sky.u.uSunCol.value.setRGB(0, 0, 0); this.sky.u.uDay.value = 0; this.sky.u.uCloud.value = 0;
+    // 光源: 太阳在原点 (不衰减), 加一点环境光让背光面不至于全黑
+    sc.add(new THREE.PointLight(0xfff0dd, 5.0, 0, 0)); sc.add(new THREE.AmbientLight(0x3a4a70, 0.55));
+    // 太阳: 等离子着色器 + 多层光晕
+    this.sunU = { uTime: { value: 0 } };
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(SUN_R, 64, 48), new THREE.ShaderMaterial({ uniforms: this.sunU, vertexShader: PLANET_V, fragmentShader: SUN_F }));
     sc.add(sun); this.sun = sun;
-    const gc = document.createElement('canvas'); gc.width = gc.height = 128;
-    const gx = gc.getContext('2d'); const gr = gx.createRadialGradient(64, 64, 8, 64, 64, 64);
-    gr.addColorStop(0, 'rgba(255,220,120,0.95)'); gr.addColorStop(0.35, 'rgba(255,150,40,0.45)'); gr.addColorStop(1, 'rgba(255,80,0,0)');
-    gx.fillStyle = gr; gx.fillRect(0, 0, 128, 128);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), blending: THREE.AdditiveBlending, depthWrite: false }));
-    glow.scale.setScalar(SUN_R * 6); sc.add(glow);
-    // 行星与轨道
+    const mkGlow = (stops, scale, color) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(stops, 256), color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })); sp.scale.setScalar(scale); sc.add(sp); return sp; };
+    this.glows = [
+      mkGlow([[0, 'rgba(255,255,255,1)'], [0.18, 'rgba(255,255,255,.55)'], [0.45, 'rgba(255,255,255,.12)'], [1, 'rgba(255,255,255,0)']], SUN_R * 3.6, new THREE.Color(1.5, 0.85, 0.32)),
+      mkGlow([[0, 'rgba(255,255,255,.5)'], [0.4, 'rgba(255,255,255,.1)'], [1, 'rgba(255,255,255,0)']], SUN_R * 8, new THREE.Color(0.45, 0.22, 0.08)),
+    ];
+    // 行星 (含大气、云、环), 轨道
+    const sunPos = new THREE.Vector3(0, 0, 0);
+    const texJobs = [];
     for (const b of Object.values(BODIES)) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(b.R, 16, 10), new THREE.MeshBasicMaterial({ map: planetTexture(b) }));
-      sc.add(m); this.meshes[b.id] = m;
+      const grp = new THREE.Group(); sc.add(grp); this.meshes[b.id] = grp;
+      const dist = b.parent ? 400 : b.r, sunI = Math.max(0.5, Math.min(1.7, Math.pow(400 / dist, 0.55)));
+      const atmo = ATMO[b.id];
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: PLANET_V, fragmentShader: PLANET_F,
+        uniforms: { uMap: { value: placeholder(b.color) }, uSun: { value: sunPos }, uAtmo: { value: new THREE.Vector3(...(atmo ? atmo.c : [0, 0, 0])) }, uAtmoAmt: { value: atmo ? atmo.amt : 0 }, uSunI: { value: sunI }, uSpec: { value: b.id === 'earth' ? 1 : 0 }, uAmb: { value: 0.012 }, uCloud: { value: 0 } },
+      });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(b.R, 96, 64), mat); grp.add(body); grp.userData.body = body; grp.userData.mat = mat;
+      grp.rotation.z = { earth: 0.41, mars: 0.44, saturn: 0.47, uranus: 1.7, neptune: 0.5, jupiter: 0.05 }[b.id] || 0.1;
+      texJobs.push({ id: b.id, mat });
+      if (atmo) {
+        const sh = new THREE.Mesh(new THREE.SphereGeometry(b.R * atmo.k, 64, 48), new THREE.ShaderMaterial({
+          vertexShader: PLANET_V, fragmentShader: ATMO_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide,
+          uniforms: { uAtmo: { value: new THREE.Vector3(...atmo.c) }, uSun: { value: sunPos }, uAmt: { value: atmo.amt * 1.6 }, uPow: { value: atmo.pow } },
+        }));
+        grp.add(sh);
+      }
+      if (b.id === 'earth') {
+        const cm = new THREE.ShaderMaterial({ vertexShader: PLANET_V, fragmentShader: CLOUD_F, transparent: true, depthWrite: false, uniforms: { uMap: { value: placeholder([255, 255, 255]) }, uSun: { value: sunPos } } });
+        const cl = new THREE.Mesh(new THREE.SphereGeometry(b.R * 1.012, 96, 64), cm); grp.add(cl); grp.userData.clouds = cl; texJobs.push({ id: 'earth', clouds: true, mat: cm });
+      }
       if (b.id === 'saturn') {
-        const ring = new THREE.Mesh(new THREE.RingGeometry(b.R * 1.45, b.R * 2.4, 48), new THREE.MeshBasicMaterial({ color: 0xd8c48a, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }));
-        ring.rotation.x = -Math.PI / 2 + 0.4; m.add(ring);
+        const rg = new THREE.RingGeometry(b.R * 1.3, b.R * 2.45, 160, 4), uv = rg.attributes.uv, pos = rg.attributes.position;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (Math.hypot(pos.getX(i), pos.getY(i)) - b.R * 1.3) / (b.R * 1.15), 0.5);
+        const ring = new THREE.Mesh(rg, new THREE.ShaderMaterial({ vertexShader: PLANET_V, fragmentShader: RING_F, transparent: true, side: THREE.DoubleSide, depthWrite: false, uniforms: { uMap: { value: ringTexture() }, uSun: { value: sunPos }, uC: { value: new THREE.Vector3() }, uR: { value: b.R } } }));
+        ring.rotation.x = -Math.PI / 2; grp.add(ring); grp.userData.ring = ring;
       }
       if (!b.parent) {
-        const pts = []; for (let i = 0; i <= 128; i++) pts.push(new THREE.Vector3(Math.cos(i / 128 * 6.2832) * b.r, 0, Math.sin(i / 128 * 6.2832) * b.r));
-        sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x3a4a6a, transparent: true, opacity: 0.45 })));
+        const pts = []; for (let i = 0; i <= 256; i++) pts.push(new THREE.Vector3(Math.cos(i / 256 * 6.2832) * b.r, 0, Math.sin(i / 256 * 6.2832) * b.r));
+        sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x4a6a9a, transparent: true, opacity: 0.22, depthWrite: false })));
       }
+      // 名字标签
+      const lab = new THREE.Sprite(new THREE.SpriteMaterial({ map: labelTexture(b.name, '#ffffff'), transparent: true, depthTest: false, depthWrite: false, opacity: 0.85, fog: false }));
+      lab.renderOrder = 20; sc.add(lab); this.labels[b.id] = { sp: lab, key: 'w' };
     }
+    // 目标圈
+    const rc = document.createElement('canvas'); rc.width = rc.height = 128; const rx = rc.getContext('2d'); rx.strokeStyle = '#7dff7d'; rx.lineWidth = 5; rx.shadowColor = '#7dff7d'; rx.shadowBlur = 12;
+    for (let i = 0; i < 4; i++) { rx.beginPath(); rx.arc(64, 64, 52, i * 1.5708 + 0.25, i * 1.5708 + 1.3); rx.stroke(); }
+    this.reticle = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(rc), transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, color: new THREE.Color(1.6, 1.6, 1.6) }));
+    this.reticle.renderOrder = 19; this.reticle.visible = false; sc.add(this.reticle);
+    // 小行星带 (火星与木星之间)
+    const N = 2200, rock = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshStandardMaterial({ color: 0x8a8278, roughness: 0.95, metalness: 0.05, flatShading: true }), N);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v3 = new THREE.Vector3(), s3 = new THREE.Vector3(), rr = mulberry32(77);
+    for (let i = 0; i < N; i++) {
+      const a = rr() * 6.2832, d = 700 + (rr() + rr() - 1) * 55, sc2 = 0.25 + Math.pow(rr(), 3) * 1.8;
+      v3.set(Math.cos(a) * d, (rr() - 0.5) * 12, Math.sin(a) * d); e.set(rr() * 6, rr() * 6, rr() * 6); q.setFromEuler(e); s3.set(sc2 * (0.7 + rr() * 0.6), sc2 * (0.7 + rr() * 0.6), sc2 * (0.7 + rr() * 0.6));
+      m4.compose(v3, q, s3); rock.setMatrixAt(i, m4);
+    }
+    this.belt = rock; sc.add(rock);
+    // 飞行尘埃 (让速度看得见)
+    const dn = 700, dp = new Float32Array(dn * 3), dr = mulberry32(5);
+    for (let i = 0; i < dn * 3; i++) dp[i] = dr() * 140;
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('aPos', new THREE.BufferAttribute(dp, 3)); dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(dn * 3), 3));
+    this.dustU = { uCam: { value: new THREE.Vector3() } };
+    this.dust = new THREE.Points(dg, new THREE.ShaderMaterial({ uniforms: this.dustU, vertexShader: DUST_V, fragmentShader: DUST_F, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dust.frustumCulled = false; sc.add(this.dust);
+    // 尾焰粒子
+    this.fire = new PointFX(sc, { max: 1200 }); this.glint = new PointFX(sc, { max: 500 });
+    this.startTextures(texJobs);
     this.updateBodies(0);
   }
-
+  // 行星贴图在 Web Worker 里生成 (不卡界面); 不支持时退回主线程分批生成
+  startTextures(jobs) {
+    const W = 1024, H = 512;
+    let worker = null;
+    try { worker = new Worker(new URL('./planetworker.js', import.meta.url), { type: 'module' }); } catch (e) { worker = null; }
+    const apply = (job, buf) => { const t = dataTex(buf, W, H); job.mat.uniforms.uMap.value = t; };
+    if (worker) {
+      const order = ['earth', 'moon', 'mars', 'venus', 'jupiter', 'saturn', 'uranus', 'neptune', 'mercury'];
+      jobs.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id) || (a.clouds ? 1 : -1));
+      worker.onmessage = (e) => { const { id, clouds, buf } = e.data; const job = jobs.find((j) => j.id === id && !!j.clouds === !!clouds); if (job) apply(job, buf); };
+      worker.onerror = () => { worker = null; this.fallbackTextures(jobs, apply, W, H); };
+      for (const j of jobs) worker.postMessage({ id: j.id, clouds: !!j.clouds, W, H });
+    } else this.fallbackTextures(jobs, apply, W, H);
+  }
+  fallbackTextures(jobs, apply, W, H) {
+    let i = 0;
+    const next = () => { if (i >= jobs.length) return; const j = jobs[i++]; import('./planetgen.js').then((m) => { const px = j.clouds ? m.renderCloudData(W / 2, H / 2) : m.renderPlanetData(j.id, W / 2, H / 2); apply(j, px.buffer); setTimeout(next, 30); }); };
+    setTimeout(next, 1500);
+  }
   bodyPos(b, t = this.time) {
     const a = b.ang + b.w * t;
     const base = b.parent ? this.bodyPos(BODIES[b.parent], t) : { x: 0, z: 0 };
@@ -100,8 +276,14 @@ export class Space {
   }
   updateBodies(dt) {
     this.time += dt;
-    for (const b of Object.values(BODIES)) { const p = this.bodyPos(b); this.meshes[b.id].position.set(p.x, 0, p.z); this.meshes[b.id].rotation.y += dt * 0.15; }
-    this.sun.rotation.y += dt * 0.05;
+    for (const b of Object.values(BODIES)) {
+      const p = this.bodyPos(b), g = this.meshes[b.id]; g.position.set(p.x, 0, p.z);
+      g.userData.body.rotation.y += dt * 0.12 * (b.id === 'jupiter' || b.id === 'saturn' ? 3 : 1);
+      if (g.userData.clouds) g.userData.clouds.rotation.y += dt * 0.15;
+      if (g.userData.ring) g.userData.ring.material.uniforms.uC.value.set(p.x, 0, p.z);
+    }
+    this.sun.rotation.y += dt * 0.02; this.sunU.uTime.value = this.time;
+    this.belt.rotation.y += dt * 0.0006;
   }
 
   // ---------- 进入太空 ----------
@@ -117,9 +299,11 @@ export class Space {
     const dir = { x: Math.cos(0.4), z: Math.sin(0.4) };
     this.ship = {
       root, rocket, pos: new THREE.Vector2(bp.x + dir.x * (body.R + 6), bp.z + dir.z * (body.R + 6)), vel: new THREE.Vector2(dir.x * 2, dir.z * 2),
-      heading: 0.4, fuel, capacity, oxy: oxySeconds, oxyMax: oxySeconds, shields, heat: 0, thrust: 0, alive: true, fromBody,
+      heading: 0.4, fuel, capacity, oxy: oxySeconds, oxyMax: oxySeconds, shields, heat: 0, thrust: 1, alive: true, fromBody, len: box.max.y - box.min.y,
     };
     this.target = null; this.ap = false; this.warp = 1; this.camMode = 0; this.msg = ''; this.fuelOut = false;
+    this.intro = 0; this.camInit = false; this.fire.clear(); this.glint.clear();
+    root.position.set(this.ship.pos.x, 0, this.ship.pos.y); root.rotation.y = -this.ship.heading - Math.PI / 2;
   }
 
   // ---------- 目标选择 ----------
@@ -187,7 +371,8 @@ export class Space {
     const burning = { v: 0 };
 
     // 转向
-    const turn = ((keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0)) * 1.8 * dt;
+    this.turnIn = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+    const turn = this.turnIn * 1.8 * dt;
     if (turn) { sh.heading += turn; this.ap = false; }
     const fwd = new THREE.Vector2(Math.cos(sh.heading), Math.sin(sh.heading));
 
@@ -214,7 +399,7 @@ export class Space {
         sh.vel.add(dv); burning.v = BURN_AUTO;
         const hd = Math.atan2(want.y, want.x); let da = hd - sh.heading; da = Math.atan2(Math.sin(da), Math.cos(da)); sh.heading += da * Math.min(1, 5 * dt);
       }
-      if (remain <= 0.5) { this.ap = false; this.game.toast(`${S.arrived}: ${info.tb.name}`); }
+      if (remain <= 0.5) { this.ap = false; this.game.toast(`${S.arrived}: ${info.tb.name}`); sfx.arrive(); }
     } else {
       // 手动推进
       if (sh.fuel > 0) {
@@ -223,6 +408,7 @@ export class Space {
         if (keys.KeyX) { const dv = Math.min(9 * dt, sh.vel.length()); if (dv > 0) { sh.vel.setLength(sh.vel.length() - dv); burning.v = BURN_THUSTER; } }
       }
     }
+    if (this.intro < 0.5) burning.v = Math.max(burning.v, 0.001);
     if (sh.vel.length() > MAX_SPEED) sh.vel.setLength(MAX_SPEED);
     sh.pos.addScaledVector(sh.vel, dt);
 
@@ -251,8 +437,13 @@ export class Space {
     // 外观
     sh.root.position.set(sh.pos.x, 0, sh.pos.y);
     sh.root.rotation.y = -sh.heading - Math.PI / 2;
-    setFlames(sh.rocket, sh.thrust, performance.now() / 1000);
+    sh.root.updateMatrixWorld(true);
+    const tNow = performance.now() / 1000;
+    setFlames(sh.rocket, sh.thrust * (sh.alive ? 1 : 0), tNow, 1);
+    sh.rocket.children.forEach((c) => { /* 保持火焰比例随飞船缩放 */ });
+    this.effects(dt, sh);
     this.updateCamera(dt);
+    this.updateLabels();
     // 可降落?
     this.canLand = null;
     for (const b of Object.values(BODIES)) {
@@ -263,16 +454,70 @@ export class Space {
 
   die(reason) { const sh = this.ship; if (!sh.alive) return; sh.alive = false; this.game.onShipDeath(reason); }
 
+  // 尾焰粒子、飞行尘埃
+  effects(dt, sh) {
+    const es = sh.rocket.userData.engines || [];
+    const fwd = new THREE.Vector3(Math.cos(sh.heading), 0, Math.sin(sh.heading));
+    if (sh.thrust > 0.05 && es.length) {
+      this._acc = (this._acc || 0) + dt * 90 * sh.thrust;
+      while (this._acc >= 1) {
+        this._acc--;
+        const i = (Math.random() * es.length) | 0, p = engineWorld(sh.rocket, i);
+        const sp = 7 + Math.random() * 6, j = 0.5;
+        this.fire.emit(p.x, p.y, p.z, -fwd.x * sp + sh.vel.x * 0.35 + (Math.random() - 0.5) * j, (Math.random() - 0.5) * j, -fwd.z * sp + sh.vel.y * 0.35 + (Math.random() - 0.5) * j, 0.45 + Math.random() * 0.5, 0.9, 0.12, [4, 1.7, 0.5], [0.6, 0.1, 0.03], 0.8, 0.9, 0);
+        if (Math.random() < 0.55) this.glint.emit(p.x, p.y, p.z, -fwd.x * 2 + sh.vel.x * 0.9, 0, -fwd.z * 2 + sh.vel.y * 0.9, 2.4 + Math.random() * 1.2, 0.55, 1.5, [1.0, 0.55, 0.25], [0.25, 0.3, 0.6], 0.28, 0.1, 0);
+      }
+    }
+    const h = this.game.renderer.domElement.clientHeight || innerHeight;
+    for (const f of [this.fire, this.glint]) { f.setView(this.camera, h); f.update(dt); }
+    this.dustU.uCam.value.copy(this.camera.position);
+    this.sky.update(this.camera, this.time * 0.1);
+  }
+  updateLabels() {
+    const cam = this.camera.position;
+    for (const b of Object.values(BODIES)) {
+      const L = this.labels[b.id], g = this.meshes[b.id], d = cam.distanceTo(g.position);
+      const locked = b.planet && !this.game.isUnlocked(b.id), isT = this.target === b.id;
+      const key = (isT ? 't' : locked ? 'l' : 'w') + (this.game.stats.keys && this.game.stats.keys[b.id] ? 'd' : '');
+      if (key !== L.key) { L.key = key; L.sp.material.map = labelTexture((locked ? '🔒 ' : '') + b.name + (key.endsWith('d') ? ' ✔' : ''), isT ? '#7dff7d' : locked ? '#9aa4b8' : '#ffffff'); L.sp.material.needsUpdate = true; }
+      L.sp.position.set(g.position.x, b.R * 1.55 + 1.5 + d * 0.012, g.position.z);
+      const s = Math.max(5, d * 0.1); L.sp.scale.set(s * 2, s * 0.5, 1);
+      L.sp.material.opacity = d < b.R * 2.5 ? 0 : isT ? 1 : d > 1000 ? 0 : d > 600 ? 0.35 : 0.8;
+    }
+    const tb = this.target && BODIES[this.target];
+    this.reticle.visible = !!tb;
+    if (tb) {
+      const g = this.meshes[tb.id], d = cam.distanceTo(g.position);
+      this.reticle.position.copy(g.position); const sc = Math.max(tb.R * 3.4, d * 0.07) * (1 + 0.05 * Math.sin(this.time * 4)); this.reticle.scale.setScalar(sc);
+      this.reticle.material.rotation = this.time * 0.4;
+    }
+  }
   updateCamera(dt) {
     const sh = this.ship, cam = this.camera;
+    this.intro = Math.min(1, this.intro + dt / 4.2);
+    const ik = this.intro * this.intro * (3 - 2 * this.intro);
     const f = new THREE.Vector3(Math.cos(sh.heading), 0, Math.sin(sh.heading));
     const target = new THREE.Vector3(sh.pos.x, 0, sh.pos.y);
+    const len = Math.max(3, sh.len * 0.5);
+    let want, look = target.clone().addScaledVector(f, len * 0.45);
     if (this.demo) {
       const a = Math.sin(this.time * 0.25) * 1.1, g = new THREE.Vector3(Math.cos(sh.heading + a), 0, Math.sin(sh.heading + a));
-      cam.position.copy(target).addScaledVector(g, -17).add(new THREE.Vector3(0, 6 + Math.cos(this.time * 0.2) * 3, 0));
-    } else if (this.camMode === 0) cam.position.copy(target).addScaledVector(f, -15).add(new THREE.Vector3(0, 7, 0));
-    else cam.position.copy(target).add(new THREE.Vector3(0, 220, 0.01));
-    cam.lookAt(target);
+      want = target.clone().addScaledVector(g, -(8 + len * 2.6)).add(new THREE.Vector3(0, 3 + len + Math.cos(this.time * 0.2) * 2, 0));
+    } else if (this.camMode === 0) {
+      // 起飞后: 先贴近机身侧后方慢慢拉开
+      const dist = (6 + len * 2.2) * (0.5 + 0.5 * ik), hgt = (2.6 + len * 0.9) * (0.7 + 0.3 * ik);
+      const side = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar((1 - ik) * len * 1.4);
+      want = target.clone().addScaledVector(f, -dist).add(new THREE.Vector3(0, hgt, 0)).add(side);
+    } else { want = target.clone().add(new THREE.Vector3(0, 220, 0.01)); look = target; }
+    if (!this.camInit) { this.camPos.copy(want); this.camInit = true; }
+    else this.camPos.lerp(want, this.camMode === 0 ? 1 - Math.exp(-dt * 4.5) : 1);
+    cam.position.copy(this.camPos);
+    // 转弯时机身带一点侧倾
+    this.roll += (this.turnIn * 0.1 - this.roll) * Math.min(1, dt * 3);
+    cam.up.set(Math.sin(this.roll), Math.cos(this.roll), 0);
+    cam.lookAt(look);
+    const fov = 52 + Math.min(sh.vel.length(), 16) * 0.8 + (1 - ik) * 8;
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }
 
   // ---------- 小地图 ----------
