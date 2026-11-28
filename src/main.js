@@ -3,6 +3,7 @@ import { T, UI, R, S, V, Q } from './zh.js';
 import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
 import { HELP } from './help.js';
+import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
@@ -14,7 +15,7 @@ import { PlayerModel, paintSkin, canvasFromImage, loadSkinSettings, loadCustomPn
 import { Creator } from './creator.js';
 import { Space, BODIES } from './space.js';
 import { Cinematic } from './flight.js';
-import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_KEYS } from './rocket.js';
+import { scanRocket, toRelative, FUEL_PER_ITEM, ascentCost, landingCost, ROCKET_KEYS, THRUST_PER_ENGINE } from './rocket.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,7 +31,8 @@ class Game {
     this.ui = new UIManager(this);
     this._uiT = 0; this._hudT = 0; this._mapT = 0;
     this.worlds = {}; this.pendingMods = {}; this._saveT = 0;
-    this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0 };
+    this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0, keys: {} };
+    this.unlockAll = new URLSearchParams(location.search).has('creative');
     this.health = 20; this.o2 = 100; this.lastHurt = 99; this.hurtFlash = 0; this.grace = 0; this.showQuests = true;
     this.god = new URLSearchParams(location.search).has('god');
     this.rocket = null; this.rocketFuel = 0; this.checkpoint = null; this.pendingTarget = null;
@@ -102,7 +104,7 @@ class Game {
     this.scene.background = new THREE.Color(planet.sky);
     this.scene.fog = new THREE.Fog(planet.fog, planet.fogNear, planet.fogFar);
     this.stars.visible = planet.atmosphere < 0.5;
-    this.sun.scale.setScalar(planet.id === 'mars' ? 0.7 : planet.id === 'venus' ? 1.4 : 1);
+    this.sun.scale.setScalar(planet.sunSize ?? (planet.id === 'mars' ? 0.7 : planet.id === 'venus' ? 1.4 : 1));
   }
   // 非地球星球需要在出生点旁建一个发射台
   ensurePad(world) {
@@ -194,6 +196,30 @@ class Game {
     try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 需要用户手势 */ }
   }
 
+  // ---------- 星际路线: 解锁 ----------
+  isUnlocked(id) {
+    if (this.unlockAll || id === 'earth') return true;
+    const need = UNLOCK[id]; if (!need) return false;
+    return need.every((p) => this.stats.keys && this.stats.keys[p]);
+  }
+  lockReason(id) {
+    const need = (UNLOCK[id] || []).filter((p) => !(this.stats.keys && this.stats.keys[p]));
+    return need.map((p) => PLANETS[p].name).join('、') || '—';
+  }
+  onKeyItem(planetId) {
+    if (!this.stats.keys) this.stats.keys = {};
+    if (this.stats.keys[planetId]) return;
+    this.stats.keys[planetId] = true;
+    const nxt = ORDER.filter((q) => (UNLOCK[q] || []).includes(planetId));
+    const opened = nxt.filter((q) => this.isUnlocked(q)).map((q) => PLANETS[q].name);
+    const waiting = nxt.filter((q) => !this.isUnlocked(q)).map((q) => `${PLANETS[q].name} (还需完成 ${this.lockReason(q)})`);
+    let msg = `★ ${PLANETS[planetId].name} 完成!`;
+    if (opened.length) msg += ` 已解锁: ${opened.join('、')}`;
+    if (waiting.length) msg += `  ${waiting.join('、')}`;
+    if (!nxt.length) msg += ' 你走到了太阳系的尽头!';
+    this.toast(msg, 9000); sfx.beep(); this.save();
+  }
+
   // ---------- 玩法手册 ----------
   helpTopicFor() {
     if (!$('launch').classList.contains('hidden')) return 'launch';
@@ -269,7 +295,7 @@ class Game {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
       setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
     }
-    if (quick) { this.noSave = true; this.quickGuide = true; }
+    if (quick) { this.noSave = true; this.quickGuide = true; this.unlockAll = true; }
     if (!cont && !quick) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
@@ -341,6 +367,7 @@ class Game {
         }
         this.world.set(hit.x, hit.y, hit.z, B.air);
         this.stats.mined[def.key] = (this.stats.mined[def.key] || 0) + (harvest ? 1 : 0);
+        if (harvest && def.keyFor) this.onKeyItem(def.keyFor);
         if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); }
         else if (!harvest) this.toast(UI.needTool);
         if (match) this.inv.damage(this.selected, 1);
@@ -371,6 +398,8 @@ class Game {
         const target = BLOCKS[this.world.get(x, y, z)];
         if ((target.key === 'air' || target.liquid) && !p.intersectsBlock(x, y, z)) {
           if (target.key === 'lava') this.stats.placedLava++;
+          if (target.key === 'nep_sea') this.stats.placedSea = (this.stats.placedSea || 0) + 1;
+          this.stats.placedBlocks = (this.stats.placedBlocks || 0) + 1;
           this.world.set(x, y, z, ITEMS[slot.item].block);
           this.inv.takeFrom(this.selected, 1); sfx.place();
         }
@@ -390,12 +419,14 @@ class Game {
   }
   renderLaunch() {
     const { stats: s } = this.scan, need = ascentCost(this.planet), box = $('launch');
+    const gm = Math.max(1, this.planet.gravity), thrustOK = s.engines * THRUST_PER_ENGINE >= s.mass * gm;
     const chk = [
-      [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [R.chk.thrust, s.thrustOK],
+      [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [`推力足够 (${this.planet.name}重力 ×${gm},每台引擎能推 ${(THRUST_PER_ENGINE / gm).toFixed(1)} 块)`, thrustOK],
       [R.chk.tank, s.tanks >= 1], [R.chk.oxy, s.oxy >= 1], [`${R.chk.fuel} (${need})`, this.rocketFuel >= need],
     ];
     const ready = chk.every((c) => c[1]);
     const dests = Object.values(BODIES).filter((b) => b.planet && b.planet !== this.planetId);
+    const done = ORDER.filter((q) => this.stats.keys && this.stats.keys[q]).map((q) => PLANETS[q].name);
     const haveFuel = this.inv.count('rocket_fuel');
     box.innerHTML = `<div class="panel"><h3>${R.console}<button class="hlink" data-help="launch">❓ 怎么用</button></h3>
       <div class="stats"><span>${R.engines}: ${s.engines}</span><span>${R.tanks}: ${s.tanks}</span><span>${R.oxy}: ${s.oxy}</span>
@@ -405,7 +436,8 @@ class Game {
       <div class="btnrow"><button id="lc-load" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.load} (+${FUEL_PER_ITEM})</button>
         <button id="lc-all" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.loadAll}</button><span style="align-self:center">${itemName('rocket_fuel')} ×${haveFuel}</span></div>
       <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>
-      <div>${R.dest}:</div><div class="btnrow">${dests.map((b) => `<button class="dst ${this.pendingTarget === b.id ? 'sel' : ''}" data-id="${b.id}">${b.name}</button>`).join('')}</div>
+      <div>${R.dest}:</div><div class="btnrow">${dests.map((b) => { const ok = this.isUnlocked(b.id); return `<button class="dst ${this.pendingTarget === b.id ? 'sel' : ''}" data-id="${b.id}" ${ok ? '' : 'disabled'} title="${ok ? '' : '需要先完成: ' + this.lockReason(b.id)}">${ok ? '' : '🔒 '}${b.name}${this.stats.keys && this.stats.keys[b.id] ? ' ✔' : ''}</button>`; }).join('')}</div>
+      <div class="chk" style="font-size:13px;color:#444">已完成 (拿到★关键物品): ${done.join('、') || '无'} · 🔒 = 先完成前面的星球才能去 (按 H 看路线)</div>
       <div class="btnrow"><button id="lc-go" class="go" ${ready ? '' : 'disabled'}>${R.launch}</button><button id="lc-close">${R.close}</button></div></div>`;
     const load = (all) => {
       const cap = this.scan.stats.capacity;
@@ -463,6 +495,7 @@ class Game {
     const sp = this.space, sh = sp.ship, b = sp.canLand;
     if (!b) return;
     if (sh.vel.length() > 6) { this.toast(S.tooFast); return; }
+    if (!this.isUnlocked(b.planet)) { this.toast(`🔒 ${b.name}还没解锁 — 需要先完成: ${this.lockReason(b.planet)}`, 4000); return; }
     const planet = PLANETS[b.planet], cost = landingCost(planet);
     if (sh.fuel < cost) { this.toast(`${S.noFuelLand} (${cost})`); return; }
     sh.fuel -= cost; this.rocket.fuel = sh.fuel;
@@ -545,7 +578,7 @@ class Game {
   capt(main, sub = '') { $('caption').innerHTML = main ? main + (sub ? `<small>${sub}</small>` : '') : ''; }
   async startDemo() {
     sfx.init();
-    this.noSave = true; this.noLock = true;
+    this.noSave = true; this.noLock = true; this.unlockAll = true;
     this.demo = { route: ['moon', 'mars', 'venus', 'earth'], i: 0, t: 0, landing: false };
     this.space.demo = true;
     $('menu').classList.add('hidden'); $('loading').classList.remove('hidden'); $('loading-text').textContent = T.loading;
@@ -663,8 +696,8 @@ class Game {
     const p = this.player, pl = this.planet, inv = this.inv;
     this.grace = Math.max(0, this.grace - dt);
     this.lastHurt += dt; this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.5);
-    const hasSuit = inv.count('spacesuit') > 0 || inv.count('heatsuit') > 0;
-    const hasHeat = inv.count('heatsuit') > 0;
+    const hasSuit = inv.count('spacesuit') > 0 || inv.count('heatsuit') > 0 || inv.count('coldsuit') > 0;
+    const hasHeat = inv.count('heatsuit') > 0, hasCold = inv.count('coldsuit') > 0;
     let dmg = 0, cause = null; this.warn = '';
     const hurt = (v, c) => { dmg += v; cause = cause || c; };
     // 呼吸
@@ -680,10 +713,13 @@ class Game {
     this.o2 = Math.max(0, this.o2);
     // 金星高温
     if (pl.id === 'venus' && !hasHeat) { this.warn = V.needHeat; hurt(1.5 * dt, 'deadHeat'); }
+    // 天王星 / 海王星: 严寒
+    if (pl.cold && !hasCold) { this.warn = V.needCold; hurt(1.5 * dt, 'deadCold'); }
+    if (p.inSea) { this.warn = V.sea; hurt(4 * dt, 'deadCold'); }
     // 岩浆
     if (p.inLava) { this.warn = V.lava; hurt(6 * dt, 'deadLava'); }
     // 摔伤
-    if (p.landSpeed) { const v = -p.landSpeed; p.landSpeed = 0; if (!p.inWater && !p.inLava && v > 13 && !p.fly) hurt((v - 13) * 0.9, 'deadFall'); }
+    if (p.landSpeed) { const v = -p.landSpeed; p.landSpeed = 0; if (!p.inWater && !p.inLava && !p.inSea && v > 13 && !p.fly) hurt((v - 13) * 0.9, 'deadFall'); }
     if (this.god || this.grace > 0) dmg = 0;
     if (dmg > 0) { if (this.lastHurt > 0.5) sfx.hurt(); this.health -= dmg; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + dmg * 0.25 + 0.05); }
     else if (this.lastHurt > 6 && this.health < 20) this.health = Math.min(20, this.health + dt * 0.5);
@@ -710,7 +746,7 @@ class Game {
       for (let i = 0; i < 10; i++) h += `<span style="color:${this.o2 > i * 10 + 5 ? '#5ac0ff' : '#335'}">●</span>`;
       h += '</span>';
     }
-    const hasSuit = this.inv.count('spacesuit') > 0 || this.inv.count('heatsuit') > 0;
+    const hasSuit = this.inv.count('spacesuit') > 0 || this.inv.count('heatsuit') > 0 || this.inv.count('coldsuit') > 0;
     if (!this.planet.oxygen) h += `<span style="color:${hasSuit ? '#9f9' : '#f88'}">${V.suit} ${hasSuit ? '✔' : '✘'}</span>`;
     if (this.warn) h += `<span class="warn" style="color:#ff6a4a;font-weight:bold">${this.warn}</span>`;
     $('vitals').innerHTML = h;

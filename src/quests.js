@@ -16,6 +16,7 @@ export const QUESTS = {
     { text: '找到冰 (陨石坑底部的浅蓝色方块) 并挖 3 块', done: (s) => (s.mined.ice || 0) >= 3 },
     { text: '用冰电解出氧气瓶', done: (s) => (s.crafted.canister || 0) >= 1 },
     { text: '收集 8 块月岩', done: (s) => (s.mined.moon_rock || 0) >= 8 },
+    { text: '★ 在最大的陨石坑中心找到信标,采集 氦-3 → 解锁火星和金星', done: (s) => !!s.keys.moon },
   ],
   mars: [
     { text: '登陆火星', done: (s) => !!s.visited.mars },
@@ -23,6 +24,7 @@ export const QUESTS = {
     { text: '找到煤矿并炼出火箭燃料', done: (s) => (s.smelted.rocket_fuel || 0) >= 4 },
     { text: '用冰制作 2 个氧气瓶', done: (s) => (s.crafted.canister || 0) >= 2 },
     { text: '给火箭加满燃料后离开火星', done: (s) => s.launchedFrom.mars },
+    { text: '★ 信标正下方 8 格有古迹密室,挖下去采集 古迹核心 (石镐以上)', done: (s) => !!s.keys.mars },
   ],
   venus: [
     { text: '登陆金星 (酷热、岩浆湖!)', done: (s) => !!s.visited.venus },
@@ -30,5 +32,30 @@ export const QUESTS = {
     { text: '收集 6 块硫磺', done: (s) => (s.mined.sulfur || 0) >= 6 },
     { text: '用方块搭桥,穿过岩浆湖', done: (s) => (s.placedLava || 0) >= 1 },
     { text: '挖到 4 块玄武岩 (需要铁镐)', done: (s) => (s.mined.basalt || 0) >= 4 },
+    { text: '★ 岩浆湖中间的小岛上,采集 火山晶核 (铁镐)', done: (s) => !!s.keys.venus },
+  ],
+  jupiter: [
+    { text: '登陆木星 (重力是地球 2 倍!火箭要更多引擎)', done: (s) => !!s.visited.jupiter },
+    { text: '带上宇航服和足够氧气瓶', done: (s) => (s.crafted.spacesuit || 0) >= 1 },
+    { text: '找到信标塔,垒方块爬上塔顶', done: (s) => (s.placedBlocks || 0) >= 20 },
+    { text: '★ 采集 金属氢 (用铁镐)', done: (s) => !!s.keys.jupiter },
+  ],
+  saturn: [
+    { text: '登陆土星', done: (s) => !!s.visited.saturn },
+    { text: '找到信标下的环冰土丘', done: (s) => (s.mined.ring_ice || 0) >= 1 },
+    { text: '挖穿环冰 (约 9 格)', done: (s) => (s.mined.ring_ice || 0) >= 9 },
+    { text: '★ 采集 环晶 (用铁镐)', done: (s) => !!s.keys.saturn },
+  ],
+  uranus: [
+    { text: '登陆天王星 (冰冷刺骨!)', done: (s) => !!s.visited.uranus },
+    { text: '制作防寒宇航服 (宇航服 + 2 硫磺 + 2 金属板 + 煤)', done: (s) => (s.crafted.coldsuit || 0) >= 1 },
+    { text: '找到青冰高塔,垒方块爬上去', done: (s) => (s.placedBlocks || 0) >= 20 },
+    { text: '★ 采集 天王星钻石 (用铁镐)', done: (s) => !!s.keys.uranus },
+  ],
+  neptune: [
+    { text: '登陆海王星 (深海会冻伤你)', done: (s) => !!s.visited.neptune },
+    { text: '穿着防寒宇航服', done: (s) => (s.crafted.coldsuit || 0) >= 1 },
+    { text: '用方块搭桥,穿过冰冷深海', done: (s) => (s.placedSea || 0) >= 1 },
+    { text: '★ 采集 深渊晶核 (用铁镐) — 太阳系终点!', done: (s) => !!s.keys.neptune },
   ],
 };

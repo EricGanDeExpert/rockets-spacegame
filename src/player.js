@@ -41,7 +41,8 @@ export class Player {
     this.headInWater = head.key === 'water';
     this.inWater = feet.key === 'water' || body.key === 'water';
     this.inLava = feet.key === 'lava' || body.key === 'lava';
-    const swim = this.inWater || this.inLava;
+    this.inSea = feet.key === 'nep_sea' || body.key === 'nep_sea';
+    const swim = this.inWater || this.inLava || this.inSea;
 
     // 水平输入
     const f = (k.KeyW ? 1 : 0) - (k.KeyS ? 1 : 0);
@@ -70,7 +71,7 @@ export class Player {
       if (k.Space) this.vel.y = Math.min(this.vel.y + 30 * dt, 3.2);
     } else {
       this.vel.y -= g * dt;
-      if (k.Space && this.onGround) this.vel.y = Math.sqrt(2 * G0 * 1.25); // 与星球无关:同样的起跳速度,低重力就跳得更高
+      if (k.Space && this.onGround) this.vel.y = Math.sqrt(2 * G0 * 1.25 * Math.max(1, gravityMul)); // 低重力跳得更高; 高重力至少能跳 1.25 格
     }
     this.vel.y = Math.max(this.vel.y, -60);
 

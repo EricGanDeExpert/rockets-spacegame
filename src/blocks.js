@@ -36,6 +36,26 @@ const DEFS = [
   { key: 'moon_rock', name: '月岩', tiles: ['moon_rock'], hardness: 1.6 },
   // 发射台与火箭
   { key: 'pad', name: '发射台', tiles: ['pad'], hardness: 2.0 },
+  // 关键矿 (每个星球一个,收集它才能前往下一站)
+  { key: 'he3_ore', name: '氦-3矿', tiles: ['he3_ore'], hardness: 2.5, drop: 'he3', keyFor: 'moon' },
+  { key: 'relic_block', name: '古迹核心', tiles: ['relic_block'], hardness: 3.0, drop: 'mars_relic', keyFor: 'mars' },
+  { key: 'core_crystal', name: '火山晶核', tiles: ['core_crystal'], hardness: 3.5, drop: 'venus_core', keyFor: 'venus' },
+  { key: 'hydro_ore', name: '金属氢矿', tiles: ['hydro_ore'], hardness: 3.5, drop: 'metal_hydrogen', keyFor: 'jupiter' },
+  { key: 'ring_ore', name: '环晶矿', tiles: ['ring_ore'], hardness: 3.5, drop: 'ring_crystal', keyFor: 'saturn' },
+  { key: 'diamond_ore', name: '钻石矿', tiles: ['diamond_ore'], hardness: 3.5, drop: 'ura_diamond', keyFor: 'uranus' },
+  { key: 'abyss_ore', name: '深渊晶矿', tiles: ['abyss_ore'], hardness: 3.5, drop: 'abyss_core', keyFor: 'neptune' },
+  { key: 'beacon', name: '信标', tiles: ['beacon'], hardness: 0.6, drop: null },
+  // 木星
+  { key: 'jup_a', name: '风暴岩 (橙)', tiles: ['jup_a'], hardness: 2.0 },
+  { key: 'jup_b', name: '风暴岩 (白)', tiles: ['jup_b'], hardness: 2.0 },
+  // 土星
+  { key: 'sat_sand', name: '金沙', tiles: ['sat_sand'], hardness: 0.6 },
+  { key: 'ring_ice', name: '环冰', tiles: ['ring_ice'], hardness: 2.2 },
+  // 天王星
+  { key: 'ura_ice', name: '青冰', tiles: ['ura_ice'], hardness: 1.8 },
+  // 海王星
+  { key: 'nep_rock', name: '深蓝岩', tiles: ['nep_rock'], hardness: 2.2 },
+  { key: 'nep_sea', name: '冰冷深海', tiles: ['nep_sea'], opaque: false, solid: false, liquid: true, hardness: Infinity },
   { key: 'ceramic_block', name: '陶瓷砖', tiles: ['ceramic_block'], hardness: 1.5 },
   { key: 'stone_brick', name: '石砖', tiles: ['stone_brick'], hardness: 1.5 },
   // 火箭零件
@@ -51,6 +71,8 @@ const DEFS = [
 const MINING = {
   stone: ['pickaxe', 1], cobble: ['pickaxe', 1], coal_ore: ['pickaxe', 1], iron_ore: ['pickaxe', 2], copper_ore: ['pickaxe', 2],
   mars_rock: ['pickaxe', 1], venus_rock: ['pickaxe', 2], basalt: ['pickaxe', 3], moon_rock: ['pickaxe', 1], sulfur: ['pickaxe', 1],
+  he3_ore: ['pickaxe', 1], relic_block: ['pickaxe', 2], core_crystal: ['pickaxe', 3], hydro_ore: ['pickaxe', 3], ring_ore: ['pickaxe', 3], diamond_ore: ['pickaxe', 3], abyss_ore: ['pickaxe', 3],
+  beacon: ['pickaxe', 0], jup_a: ['pickaxe', 1], jup_b: ['pickaxe', 1], sat_sand: ['shovel', 0], ring_ice: ['pickaxe', 1], ura_ice: ['pickaxe', 1], nep_rock: ['pickaxe', 2],
   metal: ['pickaxe', 2], ceramic_block: ['pickaxe', 1], stone_brick: ['pickaxe', 1], ice: ['pickaxe', 0], furnace: ['pickaxe', 1], pad: ['pickaxe', 2],
   cockpit: ['pickaxe', 2], fuel_tank: ['pickaxe', 2], oxy_tank: ['pickaxe', 2], engine: ['pickaxe', 2], heat_shield: ['pickaxe', 2], fin: ['pickaxe', 2],
   log: ['axe', 0], planks: ['axe', 0], table: ['axe', 0], leaves: ['axe', 0],
@@ -59,7 +81,7 @@ const MINING = {
 DEFS.forEach((d) => { const m = MINING[d.key]; if (m) { d.tool = m[0]; d.need = m[1]; } });
 
 export const BLOCKS = DEFS.map((d, i) => ({
-  opaque: true, solid: true, liquid: false, hardness: 1, drop: undefined, tool: null, need: 0, ...d, id: i,
+  opaque: true, solid: true, liquid: false, hardness: 1, drop: undefined, tool: null, need: 0, keyFor: null, ...d, id: i,
 }));
 export const B = {};
 BLOCKS.forEach((b) => { B[b.key] = b.id; if (b.drop === undefined) b.drop = b.key; });
@@ -178,6 +200,21 @@ const PAINT = {
 };
 
 Object.assign(PAINT, {
+  he3_ore: (c, r) => { PAINT.moon_rock(c, r); specks(c, [255, 200, 80], 10, r, 2); specks(c, [255, 240, 160], 4, r, 1); },
+  relic_block: (c, r) => { fillNoise(c, [110, 50, 40], 0.25, r); c.fillStyle = rgb(240, 200, 70); c.fillRect(3, 3, 10, 1); c.fillRect(3, 12, 10, 1); c.fillRect(3, 3, 1, 10); c.fillRect(12, 3, 1, 10); c.fillRect(6, 6, 4, 4); },
+  core_crystal: (c, r) => { PAINT.basalt(c, r); specks(c, [255, 70, 40], 12, r, 2); specks(c, [255, 190, 90], 6, r, 1); },
+  hydro_ore: (c, r) => { PAINT.jup_b(c, r); specks(c, [200, 215, 230], 11, r, 2); specks(c, [255, 255, 255], 4, r, 1); },
+  ring_ore: (c, r) => { PAINT.ring_ice(c, r); specks(c, [170, 90, 220], 11, r, 2); specks(c, [230, 190, 255], 4, r, 1); },
+  diamond_ore: (c, r) => { PAINT.ura_ice(c, r); specks(c, [235, 250, 255], 11, r, 2); specks(c, [120, 230, 255], 5, r, 1); },
+  abyss_ore: (c, r) => { PAINT.nep_rock(c, r); specks(c, [60, 230, 255], 11, r, 2); specks(c, [200, 255, 255], 4, r, 1); },
+  beacon: (c, r) => { fillNoise(c, [255, 245, 190], 0.1, r); c.fillStyle = rgb(255, 120, 60); for (let i = 0; i < 16; i += 4) c.fillRect(0, i, 16, 2); },
+  jup_a: (c, r) => { fillNoise(c, [196, 120, 62], 0.28, r); specks(c, [150, 80, 40], 12, r); },
+  jup_b: (c, r) => { fillNoise(c, [232, 205, 165], 0.22, r); specks(c, [200, 170, 130], 12, r); },
+  sat_sand: (c, r) => { fillNoise(c, [228, 205, 130], 0.18, r); specks(c, [200, 175, 100], 9, r, 1); },
+  ring_ice: (c, r) => { fillNoise(c, [215, 225, 235], 0.14, r); c.fillStyle = 'rgba(180,170,140,.5)'; for (const y of [3, 9, 13]) c.fillRect(0, y, 16, 1); },
+  ura_ice: (c, r) => { fillNoise(c, [140, 225, 230], 0.16, r); specks(c, [200, 250, 255], 9, r, 1); },
+  nep_rock: (c, r) => { fillNoise(c, [40, 60, 130], 0.3, r); specks(c, [25, 35, 90], 12, r); },
+  nep_sea: (c, r) => { fillNoise(c, [25, 40, 120], 0.25, r); specks(c, [70, 110, 200], 8, r, 1); },
   ceramic_block: (c, r) => { fillNoise(c, [226, 190, 150], 0.1, r); c.fillStyle = 'rgba(110,70,40,.55)'; for (const p of [0, 8]) { c.fillRect(0, p, 16, 1); } for (const [x, y] of [[4, 0], [12, 0], [0, 8], [8, 8]]) c.fillRect(x, y, 1, 8); },
   stone_brick: (c, r) => { fillNoise(c, [128, 128, 130], 0.14, r); c.fillStyle = 'rgba(30,30,30,.6)'; for (const p of [0, 8]) c.fillRect(0, p, 16, 1); for (const [x, y] of [[8, 0], [0, 8], [8, 8]]) c.fillRect(x === 0 ? 3 : x, y === 0 ? 1 : y, 1, 7); },
   cockpit_top: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(70, 120, 190); c.fillRect(4, 4, 8, 8); c.fillStyle = rgb(150, 200, 240); c.fillRect(5, 5, 3, 2); },

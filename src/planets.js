@@ -22,4 +22,24 @@ export const PLANETS = {
     sky: 0xd8b25a, fog: 0xcf9f45, fogNear: 25, fogFar: 90, atmosphere: 90, sun: 1.9,
     oxygen: false, spawn: [0, 0],
   },
+  jupiter: {
+    id: 'jupiter', name: T.planets.jupiter, gravity: 2.0, size: 8, seaLevel: 0,
+    sky: 0xc89a6a, fog: 0xc89a6a, fogNear: 30, fogFar: 110, atmosphere: 50, sun: 0.04, sunSize: 0.25,
+    oxygen: false, spawn: [0, 0],
+  },
+  saturn: {
+    id: 'saturn', name: T.planets.saturn, gravity: 1.05, size: 8, seaLevel: 0,
+    sky: 0xe6d9a8, fog: 0xe6d9a8, fogNear: 40, fogFar: 130, atmosphere: 40, sun: 0.01, sunSize: 0.15,
+    oxygen: false, spawn: [0, 0],
+  },
+  uranus: {
+    id: 'uranus', name: T.planets.uranus, gravity: 0.9, size: 8, seaLevel: 0,
+    sky: 0x8fd8dc, fog: 0x8fd8dc, fogNear: 35, fogFar: 120, atmosphere: 40, sun: 0.003, sunSize: 0.1, cold: true,
+    oxygen: false, spawn: [0, 0],
+  },
+  neptune: {
+    id: 'neptune', name: T.planets.neptune, gravity: 1.1, size: 8, seaLevel: 18,
+    sky: 0x2a3f9a, fog: 0x22338a, fogNear: 25, fogFar: 100, atmosphere: 40, sun: 0.001, sunSize: 0.07, cold: true,
+    oxygen: false, spawn: [0, 0],
+  },
 };

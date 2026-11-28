@@ -24,7 +24,7 @@ export const T = {
     'M — 静音',
     'Esc — 暂停',
   ],
-  planets: { earth: '地球', moon: '月球', mars: '火星', venus: '金星' },
+  planets: { earth: '地球', moon: '月球', mars: '火星', venus: '金星', jupiter: '木星', saturn: '土星', uranus: '天王星', neptune: '海王星' },
   hint: {
     start: '先收集木头,做一个工作台,再造你的火箭!(按 Q 查看任务)',
     cont: '欢迎回来!',
@@ -60,6 +60,7 @@ export const S = {
 
 export const V = {
   health: '生命', oxygen: '氧气', suit: '宇航服', needSuit: '没有宇航服,无法呼吸!', needHeat: '金星酷热,需要隔热宇航服!',
+  needCold: '这里冰冷刺骨,需要防寒宇航服!', deadCold: '你被冻僵了…', sea: '冰冷深海!',
   lowO2: '氧气不足!', lava: '岩浆!', drown: '快上岸换气!', canister: '自动更换了一个氧气瓶', fall: '摔伤了',
   deadSuffocate: '你窒息了…', deadHeat: '你被高温烤焦了…', deadLava: '你掉进了岩浆…', deadFall: '你摔死了…', deadDrown: '你淹死了…', dead: '你死了…',
 };

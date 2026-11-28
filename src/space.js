@@ -10,6 +10,10 @@ export const BODIES = {
   earth: { id: 'earth', name: '地球', r: 400, R: 9, ang: 0.2, w: 0.0008, color: [60, 120, 210], planet: 'earth' },
   moon: { id: 'moon', name: '月球', parent: 'earth', r: 60, R: 3, ang: 1.0, w: 0.012, color: [165, 165, 165], planet: 'moon' },
   mars: { id: 'mars', name: '火星', r: 610, R: 6, ang: 1.0, w: 0.0004, color: [200, 90, 50], planet: 'mars' },
+  jupiter: { id: 'jupiter', name: '木星', r: 900, R: 16, ang: 0.7, w: 0.0003, color: [200, 150, 100], planet: 'jupiter' },
+  saturn: { id: 'saturn', name: '土星', r: 1250, R: 13, ang: -0.5, w: 0.00022, color: [225, 205, 150], planet: 'saturn' },
+  uranus: { id: 'uranus', name: '天王星', r: 1620, R: 9, ang: 2.2, w: 0.00016, color: [140, 225, 230], planet: 'uranus' },
+  neptune: { id: 'neptune', name: '海王星', r: 1960, R: 9, ang: -2.3, w: 0.00013, color: [50, 80, 200], planet: 'neptune' },
 };
 export const SUN_R = 45;
 export const CRUISE = 7;       // 自动航行巡航速度 (单位/秒)
@@ -28,6 +32,10 @@ function planetTexture(b) {
     if (b.id === 'earth') { const land = Math.sin(i * 0.9 + j * 0.3) + Math.sin(i * 0.37 - j * 0.8) > 0.9; col = land ? [70, 150, 60] : [40, 100, 200]; if (j < 2 || j > 13) col = [235, 240, 250]; }
     if (b.id === 'venus') f *= 0.9 + 0.2 * Math.sin(j * 1.3);
     if (b.id === 'mars' && j < 2) col = [240, 240, 245];
+    if (b.id === 'jupiter') { const band = Math.sin(j * 1.4) > 0.2; col = band ? [215, 160, 105] : [235, 215, 185]; if (i > 18 && i < 23 && j > 8 && j < 11) col = [190, 70, 50]; }
+    if (b.id === 'saturn') col = Math.sin(j * 1.7) > 0 ? [230, 210, 150] : [205, 180, 125];
+    if (b.id === 'uranus') col = [140 + (j % 3) * 6, 225, 230];
+    if (b.id === 'neptune') { col = [40, 70, 190]; if ((i * 3 + j * 7) % 23 === 0) col = [150, 180, 250]; }
     x.fillStyle = `rgb(${col[0] * f | 0},${col[1] * f | 0},${col[2] * f | 0})`; x.fillRect(i, j, 1, 1);
   }
   const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
@@ -73,6 +81,10 @@ export class Space {
     for (const b of Object.values(BODIES)) {
       const m = new THREE.Mesh(new THREE.SphereGeometry(b.R, 16, 10), new THREE.MeshBasicMaterial({ map: planetTexture(b) }));
       sc.add(m); this.meshes[b.id] = m;
+      if (b.id === 'saturn') {
+        const ring = new THREE.Mesh(new THREE.RingGeometry(b.R * 1.45, b.R * 2.4, 48), new THREE.MeshBasicMaterial({ color: 0xd8c48a, side: THREE.DoubleSide, transparent: true, opacity: 0.75 }));
+        ring.rotation.x = -Math.PI / 2 + 0.4; m.add(ring);
+      }
       if (!b.parent) {
         const pts = []; for (let i = 0; i <= 128; i++) pts.push(new THREE.Vector3(Math.cos(i / 128 * 6.2832) * b.r, 0, Math.sin(i / 128 * 6.2832) * b.r));
         sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0x3a4a6a, transparent: true, opacity: 0.45 })));
@@ -112,14 +124,16 @@ export class Space {
 
   // ---------- 目标选择 ----------
   setTarget(id) {
-    this.target = id; this.ap = false;
     const b = BODIES[id];
-    if (b && !b.planet) this.game.toast(`${b.name}: ${S.locked}`);
+    if (b && !b.planet) { this.target = id; this.ap = false; this.game.toast(`${b.name}: ${S.locked}`); return; }
+    if (b && !this.game.isUnlocked(id)) { this.game.toast(`🔒 ${b.name}还没解锁 — 需要先完成: ${this.game.lockReason(id)}`, 4000); return; }
+    this.target = id; this.ap = false;
   }
   mapClick(e) {
     if (this.game.mode !== 'space') return;
     const r = this.mini.getBoundingClientRect();
     const mx = (e.clientX - r.left) * (this.mini.width / r.width), my = (e.clientY - r.top) * (this.mini.height / r.height);
+    if (mx < 90 && my < 22) { this.zoom = this.zoom === 'full' ? 'inner' : this.zoom === 'inner' ? null : 'full'; return; }
     let best = null, bd = 18;
     for (const b of Object.values(BODIES)) {
       const [px, py] = this.toMap(this.bodyPos(b));
@@ -128,7 +142,15 @@ export class Space {
     }
     if (best) this.setTarget(best);
   }
-  toMap(p) { const s = 100 / 720; return [110 + p.x * s, 110 + p.z * s]; }
+  toMap(p) { const s = 100 / (this.mapRange || 740); return [110 + p.x * s, 110 + p.z * s]; }
+  updateRange(playerBody) {
+    let far = false;
+    const sh = this.ship;
+    if (this.game.mode === 'space' && sh) { if (Math.hypot(sh.pos.x, sh.pos.y) > 700) far = true; if (this.target && BODIES[this.target].r > 700) far = true; }
+    else if (playerBody && BODIES[playerBody] && BODIES[playerBody].r > 700) far = true;
+    if (this.zoom === 'full') far = true; else if (this.zoom === 'inner') far = false;
+    this.mapRange = far ? 2150 : 740;
+  }
 
   // 目标距离等信息
   info() {
@@ -256,19 +278,25 @@ export class Space {
   // ---------- 小地图 ----------
   drawMap(playerBody) {
     const c = this.mctx, W = 220;
+    this.updateRange(playerBody);
+    const sc = 100 / this.mapRange;
     c.clearRect(0, 0, W, W);
     c.fillStyle = 'rgba(5,10,30,0.72)'; c.fillRect(0, 0, W, W);
     c.strokeStyle = '#fff6'; c.strokeRect(0.5, 0.5, W - 1, W - 1);
     c.strokeStyle = 'rgba(120,150,220,.35)';
-    for (const b of Object.values(BODIES)) if (!b.parent) { c.beginPath(); c.arc(110, 110, b.r * 100 / 720, 0, 6.2832); c.stroke(); }
+    for (const b of Object.values(BODIES)) if (!b.parent) { c.beginPath(); c.arc(110, 110, b.r * sc, 0, 6.2832); c.stroke(); }
     c.fillStyle = '#ffd34a'; c.beginPath(); c.arc(110, 110, 5, 0, 6.2832); c.fill();
     c.font = '12px sans-serif'; c.textAlign = 'center';
     for (const b of Object.values(BODIES)) {
       const [x, y] = this.toMap(this.bodyPos(b));
+      const locked = b.planet && !this.game.isUnlocked(b.id), done = this.game.stats.keys && this.game.stats.keys[b.id];
+      c.globalAlpha = locked || !b.planet ? 0.45 : 1;
       c.fillStyle = `rgb(${b.color})`; c.beginPath(); c.arc(x, y, b.parent ? 2.5 : 4.5, 0, 6.2832); c.fill();
-      c.fillStyle = '#fff'; c.fillText(b.name, x, y - 8);
+      if (!(b.parent && this.mapRange > 1000)) { c.fillStyle = '#fff'; c.fillText((locked ? '🔒' : '') + b.name + (done ? '✔' : ''), x, y - 8); }
+      c.globalAlpha = 1;
       if (this.target === b.id) { c.strokeStyle = '#6fe06f'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 9, 0, 6.2832); c.stroke(); c.lineWidth = 1; }
     }
+    c.fillStyle = '#9bd'; c.textAlign = 'left'; c.fillText('🔍 ' + (this.mapRange > 1000 ? '全景' : '内圈') + (this.game.mode === 'space' ? ' (点这里切换)' : ''), 6, 15); c.textAlign = 'center';
     const sh = this.ship;
     if (sh && this.game.mode === 'space') {
       const [x, y] = this.toMap({ x: sh.pos.x, z: sh.pos.y });
