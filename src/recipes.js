@@ -38,7 +38,7 @@ export const RECIPES = [
 
 // 熔炉配方: 输入 -> [输出, 数量]
 export const SMELT = {
-  iron_ore: ['iron_ingot', 1], copper_ore: ['copper_ingot', 1], sand: ['glass', 1], cobble: ['stone', 1],
+  iron_ore: ['iron_ingot', 1], copper_ore: ['copper_ingot', 1], sand: ['glass', 1], moon_dust: ['glass', 1], sat_sand: ['glass', 1], cobble: ['stone', 1],
   dirt: ['ceramic', 1], mars_sand: ['glass', 1], log: ['coal', 1], coal: ['rocket_fuel', 1],
 };
 export const SMELT_TIME = 4; // 秒 (缩短以便游玩)

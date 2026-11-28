@@ -98,6 +98,21 @@ export class World {
     }
   }
 
+  // 出生点周围的沙地 (做玻璃要用沙子): 4 片,离出生点 9~24 格
+  sandPatches(rnd, n = 4) {
+    const cx = this.sizeX / 2, cz = this.sizeZ / 2, sea = this.planet.seaLevel || 0;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * 6.2832 + rnd() * 1.2, d = 9 + rnd() * 15;
+      const px = Math.floor(cx + Math.cos(a) * d), pz = Math.floor(cz + Math.sin(a) * d);
+      this.disk(px, pz, 3.2, (x, z) => {
+        if (Math.abs(x - (cx + 6)) < 6 && Math.abs(z - (cz - 2)) < 6) return;            // 别压到发射台
+        const top = this.heights[x + z * this.sizeX];
+        if ((sea && top <= sea + 1) || BLOCKS[this.get(x, top + 1, z)].liquid || !BLOCKS[this.get(x, top, z)].solid) return;
+        this.set(x, top, z, B.sand); this.set(x, top - 1, z, B.sand);
+      });
+    }
+  }
+
   // 关键矿: 在 (x,y,z) 放矿,上面立一根信标柱 (远处就能看到)
   keySite(x, y, z, oreKey, pillar = 14) {
     this.set(x, y, z, B[oreKey]);
@@ -180,6 +195,7 @@ export class World {
       [B.coal_ore, 220, 6, 40, 9], [B.iron_ore, 160, 4, 32, 7], [B.copper_ore, 110, 4, 28, 6],
     ]);
     this.outcrops(rnd, [[B.coal_ore, 4], [B.iron_ore, 4], [B.copper_ore, 3]]);
+    this.sandPatches(rnd);
     // 树
     for (let i = 0; i < 260; i++) {
       const x = 4 + Math.floor(rnd() * (this.sizeX - 8)), z = 4 + Math.floor(rnd() * (this.sizeZ - 8));
@@ -281,6 +297,7 @@ export class World {
     }
     this.ores(rnd, [[B.iron_ore, 140, 4, 28, 7], [B.copper_ore, 120, 4, 26, 7], [B.coal_ore, 40, 4, 22, 6]]);
     this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
+    this.sandPatches(rnd);
     { const [kx, kz] = this.keySpot(rnd, 30); this.island(kx, kz, { liquid: B.lava, seaY: sea, top: B.venus_rock, rock: B.basalt, ore: 'core_crystal' }); }
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
     // 找一块干燥的出生点
@@ -307,6 +324,7 @@ Object.assign(World.prototype, {
     }
     this.ores(rnd, [[B.iron_ore, 160, 4, 14, 8], [B.copper_ore, 110, 4, 14, 6], [B.coal_ore, 80, 4, 14, 7]]);
     this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
+    this.sandPatches(rnd);
     const [kx, kz] = this.keySpot(rnd, 28);
     this.spire(kx, kz, { block: B.jup_a, ore: 'hydro_ore', height: 32 });
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
@@ -343,6 +361,7 @@ Object.assign(World.prototype, {
     }
     this.ores(rnd, [[B.iron_ore, 150, 4, 20, 8], [B.copper_ore, 110, 4, 20, 6], [B.coal_ore, 90, 4, 20, 7]]);
     this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
+    this.sandPatches(rnd);
     const [kx, kz] = this.keySpot(rnd, 28);
     this.spire(kx, kz, { block: B.ura_ice, ore: 'diamond_ore', height: 34 });
     this.spawn = { x: this.sizeX / 2 + 0.5, z: this.sizeZ / 2 + 0.5 };
@@ -363,6 +382,7 @@ Object.assign(World.prototype, {
     }
     this.ores(rnd, [[B.iron_ore, 150, 4, 14, 8], [B.copper_ore, 110, 4, 14, 6], [B.coal_ore, 90, 4, 14, 7]]);
     this.outcrops(rnd, [[B.iron_ore, 4], [B.copper_ore, 3], [B.coal_ore, 3]]);
+    this.sandPatches(rnd);
     const [kx, kz] = this.keySpot(rnd, 32);
     this.island(kx, kz, { liquid: B.nep_sea, seaY: sea, top: B.nep_rock, rock: B.nep_rock, ore: 'abyss_ore' });
     this.spawn = { x: cx + 0.5, z: cz + 0.5 };

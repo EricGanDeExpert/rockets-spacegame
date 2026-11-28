@@ -739,7 +739,8 @@ class Game {
   // 还缺什么: 去挖什么 / 去熔炉烧什么 (把铁锭等折算成要挖的原料,并考虑背包里已有的)
   assemblyTodo(mats) {
     const inv = (k) => this.inv.count(k);
-    const out = { dig: [], smelt: [], done: [] }, SM = { iron_ingot: 'iron_ore', copper_ingot: 'copper_ore', glass: 'sand', ceramic: 'dirt' };
+    const sandHere = { mars: 'mars_sand', moon: 'moon_dust', saturn: 'sat_sand' }[this.planetId] || 'sand';   // 这颗星球上能找到的沙
+    const out = { dig: [], smelt: [], done: [] }, SM = { iron_ingot: 'iron_ore', copper_ingot: 'copper_ore', glass: sandHere, ceramic: 'dirt' };
     let smelts = 0;
     for (const [k, n] of Object.entries(mats)) {
       const lack = Math.max(0, n - inv(k));
@@ -757,7 +758,9 @@ class Game {
   digHint(k) {
     return { iron_ore: '铁矿石: 要<b>石镐</b>。地面下 4–25 格,或出生点周围 14–36 格地面上的<b>灰色小土堆</b> (橙/米色点)',
       copper_ore: '铜矿石: 要<b>石镐</b>。地面下 4–27 格,或灰色小土堆 (橙色点带绿)', cobble: '圆石: 挖任何<b>石头</b> (地面下 4 格以后全是石头)',
-      sand: '沙子: 水边的浅滩,铲子挖', dirt: '泥土: 地表的棕色方块,铲子或徒手', coal: '煤炭: 挖<b>煤矿石</b> (黑点),也可以用木头当燃料 (地面下 4–24 格,或灰色小土堆里黑点)' }[k] || '';
+      sand: '沙子: 出生点周围 9–24 格有几片<b>浅黄色沙地</b> (地球上水边也有),铲子挖',
+      mars_sand: '红沙: <b>火星的整个地面就是红沙</b>,出生点脚下就是,铲子挖 (熔炉能烧成玻璃)',
+      moon_dust: '月尘: <b>月球的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', sat_sand: '金沙: <b>土星的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', dirt: '泥土: 地表的棕色方块,铲子或徒手', coal: '煤炭: 挖<b>煤矿石</b> (黑点),也可以用木头当燃料 (地面下 4–24 格,或灰色小土堆里黑点)' }[k] || '';
   }
   rocketOnPad() {
     const pd = this.world.pad;
@@ -770,7 +773,8 @@ class Game {
     const ready = Object.entries(mats).every(([k, n]) => have(k) >= n);
     const busy = !!this.assembly, onPad = this.rocketOnPad();
     const gm = Math.max(1, this.planet.gravity);
-    const HOW = { iron_ingot: '熔炉烧 铁矿石', copper_ingot: '熔炉烧 铜矿石', cobble: '挖石头', glass: '熔炉烧 沙子', ceramic: '熔炉烧 泥土' };
+    const sandName = { mars: '红沙', moon: '月尘', saturn: '金沙' }[this.planetId] || '沙子';
+    const HOW = { iron_ingot: '熔炉烧 铁矿石', copper_ingot: '熔炉烧 铜矿石', cobble: '挖石头', glass: '熔炉烧 ' + sandName, ceramic: '熔炉烧 泥土' };
     const rows = Object.entries(mats).map(([k, n]) => `<div class="ing ${have(k) >= n ? 'ok' : 'bad'}" data-hk="${k}"><img src="${itemIcon(k)}" alt=""> ${itemName(k)} <small style="opacity:.7">(${HOW[k]})</small> <span>${Math.min(have(k), 9999)} / ${n}</span></div>`).join('');
     const todo = this.assemblyTodo(mats);
     const todoHTML = ready ? '<div class="todo ok">✔ 材料都齐了!点下面的按钮。</div>' : `<div class="todo"><b>📋 你还要做这些:</b>
