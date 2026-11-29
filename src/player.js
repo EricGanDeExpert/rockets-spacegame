@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS } from './blocks.js';
+import { BLOCKS, blockBoxes } from './blocks.js';
 
 const W = 0.6, HEIGHT = 1.8, EYE = 1.62;
 const G0 = 24; // 地球重力 (方块/秒²),为手感略大于真实值
@@ -24,12 +24,23 @@ export class Player {
 
   solidAt(x, y, z) { return BLOCKS[this.world.get(Math.floor(x), Math.floor(y), Math.floor(z))].solid; }
   collides(px, py, pz) {
-    const r = W / 2;
+    const r = W / 2, w = this.world;
     for (let x = Math.floor(px - r); x <= Math.floor(px + r); x++)
       for (let z = Math.floor(pz - r); z <= Math.floor(pz + r); z++)
-        for (let y = Math.floor(py); y <= Math.floor(py + HEIGHT - 0.001); y++)
-          if (BLOCKS[this.world.get(x, y, z)].solid) return true;
+        for (let y = Math.floor(py) - 1; y <= Math.floor(py + HEIGHT - 0.001); y++) {
+          const def = BLOCKS[w.get(x, y, z)];
+          if (!def.solid) continue;
+          if (!def.shape) { if (y >= Math.floor(py)) return true; continue; }
+          // 异形方块 (台阶 / 半砖 / 门 / 栅栏...): 按真实外形碰撞
+          for (const b of blockBoxes(def, w.getMeta(x, y, z), w, x, y, z, true)) {
+            if (px - r < x + b[3] && px + r > x + b[0] && py < y + b[4] && py + HEIGHT > y + b[1] && pz - r < z + b[5] && pz + r > z + b[2]) return true;
+          }
+        }
     return false;
+  }
+  onLadder() {
+    const p = this.pos, w = this.world;
+    return BLOCKS[w.get(Math.floor(p.x), Math.floor(p.y + 0.3), Math.floor(p.z))].shape === 'ladder' || BLOCKS[w.get(Math.floor(p.x), Math.floor(p.y + 1.2), Math.floor(p.z))].shape === 'ladder';
   }
 
   update(dt, gravityMul = 1) {
@@ -65,7 +76,11 @@ export class Player {
 
     // 垂直
     const g = G0 * gravityMul;
-    if (this.fly) {
+    const ladder = !this.fly && !swim && this.onLadder();
+    if (ladder) {                               // 爬梯子: W / 空格 上爬, Shift 抓住不动, 否则慢慢滑下
+      this.vel.y = (k.Space || f > 0) ? 4.2 : (k.ShiftLeft ? 0 : -2.2);
+      this.vel.x *= 0.6; this.vel.z *= 0.6;
+    } else if (this.fly) {
       this.vel.y += (((k.Space ? 1 : 0) - (k.ShiftLeft ? 1 : 0)) * 10 - this.vel.y) * Math.min(1, 10 * dt);
     } else if (swim) {
       this.vel.y -= g * 0.25 * dt;
@@ -81,14 +96,24 @@ export class Player {
     this.move(this.vel.x * dt, this.vel.y * dt, this.vel.z * dt);
   }
 
+  // 撞到东西时,如果只是半格高 (半砖 / 台阶) 就自动抬脚走上去
+  stepUp(nx, nz) {
+    for (let lift = 0.0625; lift <= 0.56; lift += 0.0625) if (!this.collides(nx, this.pos.y + lift, nz)) return lift;
+    return 0;
+  }
   move(dx, dy, dz) {
-    const p = this.pos;
-    if (!this.collides(p.x + dx, p.y, p.z)) p.x += dx; else this.vel.x = 0;
-    if (!this.collides(p.x, p.y, p.z + dz)) p.z += dz; else this.vel.z = 0;
+    const p = this.pos, was = this.onGround && !this.fly;
+    if (!this.collides(p.x + dx, p.y, p.z)) p.x += dx;
+    else { const l = was ? this.stepUp(p.x + dx, p.z) : 0; if (l) { p.y += l; p.x += dx; } else this.vel.x = 0; }
+    if (!this.collides(p.x, p.y, p.z + dz)) p.z += dz;
+    else { const l = was ? this.stepUp(p.x, p.z + dz) : 0; if (l) { p.y += l; p.z += dz; } else this.vel.z = 0; }
     this.onGround = false;
     if (!this.collides(p.x, p.y + dy, p.z)) p.y += dy;
     else {
-      if (dy < 0) { this.onGround = true; this.landSpeed = this.vel.y; p.y = Math.floor(p.y + dy) + 1 + 0.0001; }
+      if (dy < 0) {                      // 落在方块上: 找到脚下真正的表面 (可能是半格高)
+        this.onGround = true; this.landSpeed = this.vel.y;
+        let y = p.y + dy; for (let i = 0; i < 17 && this.collides(p.x, y, p.z); i++) y += 0.0625; p.y = y + 0.0001;
+      }
       this.vel.y = 0;
     }
     if (p.y < -20) { p.y = 40; this.vel.set(0, 0, 0); }
@@ -121,7 +146,7 @@ export class Player {
     let nx = 0, ny = 0, nz = 0, t = 0;
     while (t <= maxDist) {
       const id = this.world.get(x, y, z);
-      if (id && !BLOCKS[id].liquid) return { x, y, z, nx, ny, nz, id };
+      if (id && !BLOCKS[id].liquid) return { x, y, z, nx, ny, nz, id, t, px: o.x + dir.x * t, py: o.y + dir.y * t, pz: o.z + dir.z * t };
       if (tx < ty && tx < tz) { x += sx; t = tx; tx += tdx; nx = -sx; ny = 0; nz = 0; }
       else if (ty < tz) { y += sy; t = ty; ty += tdy; nx = 0; ny = -sy; nz = 0; }
       else { z += sz; t = tz; tz += tdz; nx = 0; ny = 0; nz = -sz; }

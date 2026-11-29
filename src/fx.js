@@ -273,7 +273,7 @@ export class Hand {
     if (this.obj) { this.root.remove(this.obj); this.obj.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); this.obj = null; }
     this.key = key; if (!key) return;
     const it = ITEMS[key], mk = { depthTest: false, depthWrite: false };
-    if (it.block !== undefined) {
+    if (it.block !== undefined && BY_KEY[key].icon !== 'flat') {
       const def = BY_KEY[key], g = new THREE.BoxGeometry(1, 1, 1), uv = g.attributes.uv;
       const tiles = [def.tiles[1] || def.tiles[0], def.tiles[1] || def.tiles[0], def.tiles[0], def.tiles[2] || def.tiles[0], def.tiles[1] || def.tiles[0], def.tiles[1] || def.tiles[0]];
       tiles.forEach((t, i) => { const [u0, v0, u1, v1] = tileUV(t); uv.setXY(i * 4, u0, v1); uv.setXY(i * 4 + 1, u1, v1); uv.setXY(i * 4 + 2, u0, v0); uv.setXY(i * 4 + 3, u1, v0); });

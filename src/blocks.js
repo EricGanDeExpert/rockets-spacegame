@@ -67,6 +67,49 @@ const DEFS = [
   { key: 'fin', name: '尾翼', tiles: ['fin'], hardness: 2.0 },
 ];
 
+// ======================================================================
+// 创造模式 / 盖房子用的方块 (大量新方块 + 异形方块: 台阶、半砖、栅栏、门、窗、火把、梯子、床、箱子...)
+// shape: 异形方块类型; meta (方块附加数据, 朝向/开关/上下) 存在世界里
+// ======================================================================
+const WOODS = [['spruce', '云杉', [102, 78, 48]], ['birch', '白桦', [196, 179, 121]], ['jungle', '丛林', [160, 115, 80]], ['acacia', '金合欢', [168, 90, 50]], ['dark_oak', '深色橡木', [66, 43, 20]]];
+const DYES = [['white', '白', [233, 236, 236]], ['orange', '橙', [240, 118, 19]], ['magenta', '品红', [189, 68, 179]], ['light_blue', '淡蓝', [58, 175, 217]], ['yellow', '黄', [248, 197, 39]], ['lime', '黄绿', [112, 185, 25]], ['pink', '粉', [237, 141, 172]], ['gray', '灰', [62, 68, 71]], ['light_gray', '淡灰', [142, 142, 134]], ['cyan', '青', [21, 137, 145]], ['purple', '紫', [121, 42, 172]], ['blue', '蓝', [53, 57, 157]], ['brown', '棕', [114, 71, 40]], ['green', '绿', [84, 109, 27]], ['red', '红', [160, 39, 34]], ['black', '黑', [20, 21, 25]]];
+const EXT_COLORS = {};
+const cube = (key, name, tiles, hardness = 1.5, more = {}) => DEFS.push({ key, name, tiles, hardness, cat: 'build', ...more });
+for (const [k, n, col] of WOODS) { EXT_COLORS[k + '_planks'] = col; cube(k + '_planks', n + '木板', [k + '_planks'], 1.0, { tool: 'axe', need: 0, sound: 'wood' }); }
+cube('birch_log', '白桦原木', ['birch_log_top', 'birch_log_side', 'birch_log_top'], 1.2, { tool: 'axe', need: 0, sound: 'wood' });
+cube('spruce_log', '云杉原木', ['spruce_log_top', 'spruce_log_side', 'spruce_log_top'], 1.2, { tool: 'axe', need: 0, sound: 'wood' });
+cube('smooth_stone', '平滑石头', ['smooth_stone'], 1.5); cube('bricks', '红砖', ['bricks'], 1.5); cube('mossy_cobble', '苔石', ['mossy_cobble'], 1.5);
+cube('sandstone', '砂岩', ['sandstone_top', 'sandstone_side', 'sandstone_bottom'], 1.0); cube('quartz_block', '石英块', ['quartz_top', 'quartz_side', 'quartz_top'], 1.2);
+cube('gravel', '沙砾', ['gravel'], 0.6, { sound: 'dirt' }); cube('clay', '黏土', ['clay'], 0.6, { sound: 'dirt' }); cube('terracotta', '陶瓦', ['terracotta'], 1.2); cube('snow_block', '雪块', ['snow_block'], 0.3, { sound: 'sand' });
+cube('obsidian', '黑曜石', ['obsidian'], 6); cube('gold_block', '金块', ['gold_block'], 3, { sound: 'metal' }); cube('diamond_block', '钻石块', ['diamond_block'], 3, { sound: 'metal' }); cube('emerald_block', '绿宝石块', ['emerald_block'], 3, { sound: 'metal' });
+cube('coal_block', '煤炭块', ['coal_block'], 2); cube('hay_block', '干草块', ['hay_top', 'hay_side', 'hay_top'], 0.5, { sound: 'grass' }); cube('pumpkin', '南瓜', ['pumpkin_top', 'pumpkin_side', 'pumpkin_top'], 1, { sound: 'wood', cat: 'deco' });
+cube('glowstone', '萤石', ['glowstone'], 0.5, { sound: 'glass', cat: 'deco', emit: 1.35 }); cube('sea_lantern', '海晶灯', ['sea_lantern'], 0.5, { sound: 'glass', cat: 'deco', emit: 1.35 });
+cube('bookshelf', '书架', ['planks', 'bookshelf_side', 'planks'], 1.0, { tool: 'axe', need: 0, sound: 'wood', cat: 'deco' });
+for (const [k, n, col] of DYES) { EXT_COLORS['wool_' + k] = col; cube('wool_' + k, n + '色羊毛', ['wool_' + k], 0.4, { sound: 'grass', cat: 'dye' }); }
+for (const [k, n] of [['red', '红'], ['blue', '蓝'], ['green', '绿'], ['yellow', '黄']]) cube('glass_' + k, n + '色玻璃', ['glass_' + k], 0.4, { opaque: false, drop: undefined, sound: 'glass', cat: 'dye' });
+// ---- 异形方块 ----
+const shaped = (key, name, tiles, shape, hardness, more = {}) => DEFS.push({ key, name, tiles, shape, hardness, opaque: false, cat: 'build', ...more });
+const SLABS = [['oak', '橡木', 'planks', 'wood'], ['spruce', '云杉木', 'spruce_planks', 'wood'], ['birch', '白桦木', 'birch_planks', 'wood'], ['stone', '石头', 'smooth_stone'], ['cobble', '圆石', 'cobble'], ['stone_brick', '石砖', 'stone_brick'], ['brick', '红砖', 'bricks'], ['sandstone', '砂岩', 'sandstone_side'], ['quartz', '石英', 'quartz_side']];
+for (const [k, n, full] of SLABS) shaped(k + '_slab', n + '半砖', full === 'sandstone_side' ? ['sandstone_top', 'sandstone_side', 'sandstone_bottom'] : full === 'quartz_side' ? ['quartz_top', 'quartz_side', 'quartz_top'] : [full], 'slab', 1.2, { full });
+const STAIRS = [['oak', '橡木', 'planks'], ['spruce', '云杉木', 'spruce_planks'], ['birch', '白桦木', 'birch_planks'], ['dark_oak', '深色橡木', 'dark_oak_planks'], ['cobble', '圆石', 'cobble'], ['stone_brick', '石砖', 'stone_brick'], ['brick', '红砖', 'bricks'], ['sandstone', '砂岩', 'sandstone_side'], ['quartz', '石英', 'quartz_side']];
+for (const [k, n, t] of STAIRS) shaped(k + '_stairs', n + '楼梯', t === 'sandstone_side' ? ['sandstone_top', 'sandstone_side', 'sandstone_bottom'] : t === 'quartz_side' ? ['quartz_top', 'quartz_side', 'quartz_top'] : [t], 'stairs', 1.2);
+shaped('oak_fence', '橡木栅栏', ['planks'], 'fence', 1.0, { cat: 'deco' }); shaped('spruce_fence', '云杉木栅栏', ['spruce_planks'], 'fence', 1.0, { cat: 'deco' }); shaped('dark_oak_fence', '深色橡木栅栏', ['dark_oak_planks'], 'fence', 1.0, { cat: 'deco' });
+shaped('cobble_wall', '圆石墙', ['cobble'], 'wall', 1.5, { cat: 'deco' });
+shaped('oak_door', '橡木门', ['door_oak_top', 'door_oak_bottom'], 'door', 1.0, { cat: 'func', icon: 'flat', iconTile: 'door_oak_item', sound: 'wood' });
+shaped('spruce_door', '云杉木门', ['door_spruce_top', 'door_spruce_bottom'], 'door', 1.0, { cat: 'func', icon: 'flat', iconTile: 'door_spruce_item', sound: 'wood' });
+shaped('iron_door', '铁门', ['door_iron_top', 'door_iron_bottom'], 'door', 2.5, { cat: 'func', icon: 'flat', iconTile: 'door_iron_item', sound: 'metal' });
+shaped('oak_trapdoor', '橡木活板门', ['trapdoor_oak'], 'trapdoor', 1.0, { cat: 'func', sound: 'wood' });
+shaped('glass_pane', '玻璃板', ['glass'], 'pane', 0.4, { cat: 'build', sound: 'glass', icon: 'flat', iconTile: 'glass' });
+shaped('torch', '火把', ['torch'], 'torch', 0.1, { cat: 'func', icon: 'flat', iconTile: 'torch', solid: false, emit: 1.4, sound: 'wood' });
+shaped('ladder', '梯子', ['ladder'], 'ladder', 0.5, { cat: 'func', icon: 'flat', iconTile: 'ladder', solid: false, sound: 'wood' });
+shaped('chest', '箱子', ['chest_top', 'chest_side', 'chest_top'], 'chest', 1.2, { cat: 'func', sound: 'wood' });
+shaped('bed', '床', ['bed_top', 'bed_side', 'planks'], 'bed', 0.5, { cat: 'func', sound: 'wood' });
+for (const [k, n] of [['white', '白'], ['red', '红'], ['blue', '蓝'], ['green', '绿'], ['yellow', '黄'], ['black', '黑']]) shaped('carpet_' + k, n + '色地毯', ['wool_' + k], 'carpet', 0.2, { cat: 'dye', sound: 'grass' });
+shaped('poppy', '虞美人', ['poppy'], 'cross', 0.1, { cat: 'deco', solid: false, icon: 'flat', iconTile: 'poppy', sound: 'grass' });
+shaped('dandelion', '蒲公英', ['dandelion'], 'cross', 0.1, { cat: 'deco', solid: false, icon: 'flat', iconTile: 'dandelion', sound: 'grass' });
+shaped('tall_grass', '高草', ['tall_grass'], 'cross', 0.1, { cat: 'deco', solid: false, icon: 'flat', iconTile: 'tall_grass', sound: 'grass' });
+
+
 // 挖掘信息: [工具类型, 需要的最低等级]  等级: 0=手 1=木 2=石 3=铁
 const MINING = {
   stone: ['pickaxe', 1], cobble: ['pickaxe', 1], coal_ore: ['pickaxe', 1], iron_ore: ['pickaxe', 2], copper_ore: ['pickaxe', 2],
@@ -230,6 +273,70 @@ Object.assign(PAINT, {
   fin: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(200, 60, 40); c.fillRect(0, 0, 16, 3); },
 });
 
+// ---- 新方块的像素贴图 (尽量接近原版风格) ----
+const px = (c, x, y, col) => { c.fillStyle = rgb(...col); c.fillRect(x, y, 1, 1); };
+const planksPaint = (base) => (c, r) => {
+  fillNoise(c, base, 0.1, r);
+  c.fillStyle = 'rgba(0,0,0,.28)'; for (const y of [3, 7, 11, 15]) c.fillRect(0, y, 16, 1);
+  c.fillStyle = 'rgba(0,0,0,.16)'; for (const [x, y] of [[4, 0], [11, 4], [6, 8], [13, 12]]) c.fillRect(x, y, 1, 3);
+  c.fillStyle = 'rgba(255,255,255,.07)'; for (const y of [0, 4, 8, 12]) c.fillRect(0, y, 16, 1);
+};
+const logSide = (bark, dark) => (c, r) => { for (let x = 0; x < TS; x++) { const f = 0.8 + ((x * 7) % 5) * 0.07 + (r() - 0.5) * 0.1; for (let y = 0; y < TS; y++) px(c, x, y, shade(bark, f)); } if (dark) for (let i = 0; i < 14; i++) { c.fillStyle = 'rgba(20,20,20,.75)'; c.fillRect(Math.floor(r() * 15), Math.floor(r() * 15), 2 + (r() > 0.5 ? 1 : 0), 1); } };
+const logTop = (ring, bark) => (c, r) => { fillNoise(c, ring, 0.1, r); c.strokeStyle = rgb(...shade(ring, 0.78)); c.lineWidth = 1; c.strokeRect(4.5, 4.5, 7, 7); c.strokeRect(6.5, 6.5, 3, 3); c.fillStyle = rgb(...bark); c.fillRect(0, 0, 16, 2); c.fillRect(0, 14, 16, 2); c.fillRect(0, 0, 2, 16); c.fillRect(14, 0, 2, 16); };
+const wool = (col) => (c, r) => { fillNoise(c, col, 0.1, r); c.fillStyle = 'rgba(0,0,0,.06)'; for (let y = 1; y < 16; y += 2) c.fillRect(0, y, 16, 1); c.fillStyle = 'rgba(255,255,255,.05)'; for (let x = 1; x < 16; x += 2) c.fillRect(x, 0, 1, 16); };
+const tintGlass = (col) => (c, r) => { c.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},.38)`; c.fillRect(0, 0, 16, 16); c.fillStyle = rgb(...col); c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); c.fillStyle = 'rgba(255,255,255,.55)'; c.fillRect(2, 2, 3, 1); c.fillRect(2, 2, 1, 3); c.fillRect(6, 3, 1, 1); };
+const doorTile = (wood, top, iron) => (c, r) => {
+  if (iron) { fillNoise(c, [196, 198, 204], 0.1, r); c.fillStyle = 'rgba(60,60,70,.6)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); for (const [x, y] of [[3, 3], [12, 3], [3, 12], [12, 12]]) px(c, x, y, [90, 92, 100]); if (top) { c.fillStyle = rgb(150, 190, 220); c.fillRect(3, 3, 10, 4); c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(4, 4, 3, 1); } else { c.fillStyle = 'rgba(60,60,70,.45)'; c.fillRect(3, 3, 10, 9); } return; }
+  fillNoise(c, wood, 0.1, r); c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); c.fillRect(7, 0, 2, 16);
+  if (top) { c.fillStyle = rgb(30, 25, 20); for (const x of [2, 10]) c.fillRect(x, 2, 4, 3); c.fillStyle = rgb(190, 225, 245); for (const x of [2, 10]) c.fillRect(x + 1, 3, 2, 1); }
+  else { c.fillStyle = 'rgba(0,0,0,.22)'; for (const x of [2, 10]) { c.fillRect(x, 3, 4, 4); c.fillRect(x, 9, 4, 4); } px(c, 12, 8, [230, 200, 80]); px(c, 13, 8, [230, 200, 80]); }
+};
+const doorItem = (wood, iron) => (c, r) => { c.save(); doorTile(wood, true, iron)(c, r); c.restore(); c.save(); c.translate(0, 8); c.beginPath(); c.rect(0, 0, 16, 8); c.clip(); c.clearRect(0, 0, 16, 8); c.restore(); };
+Object.assign(PAINT, {
+  ...Object.fromEntries(WOODS.map(([k, , col]) => [k + '_planks', planksPaint(col)])),
+  birch_log_side: logSide([232, 230, 222], true), birch_log_top: logTop([196, 179, 121], [225, 222, 214]),
+  spruce_log_side: logSide([60, 42, 24], false), spruce_log_top: logTop([114, 84, 48], [58, 40, 22]),
+  smooth_stone: (c, r) => { fillNoise(c, [158, 158, 160], 0.05, r); c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(0, 15, 16, 1); c.fillRect(15, 0, 1, 16); },
+  bricks: (c, r) => { fillNoise(c, [150, 80, 66], 0.18, r); c.fillStyle = rgb(190, 186, 178); for (const y of [0, 4, 8, 12]) c.fillRect(0, y, 16, 1); for (const [x, y] of [[4, 1], [12, 1], [0, 5], [8, 5], [4, 9], [12, 9], [0, 13], [8, 13]]) c.fillRect(x, y, 1, 3); },
+  mossy_cobble: (c, r) => { PAINT.cobble(c, r); specks(c, [70, 120, 50], 26, r, 2); specks(c, [50, 95, 40], 10, r, 1); },
+  sandstone_top: (c, r) => { fillNoise(c, [222, 207, 156], 0.07, r); },
+  sandstone_side: (c, r) => { fillNoise(c, [219, 203, 150], 0.08, r); c.fillStyle = 'rgba(160,140,90,.5)'; c.fillRect(0, 3, 16, 1); c.fillRect(0, 12, 16, 1); c.fillStyle = 'rgba(255,255,255,.08)'; c.fillRect(0, 4, 16, 3); },
+  sandstone_bottom: (c, r) => { fillNoise(c, [210, 195, 142], 0.07, r); },
+  quartz_top: (c, r) => { fillNoise(c, [236, 232, 224], 0.04, r); c.fillStyle = 'rgba(0,0,0,.08)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 0, 1, 16); },
+  quartz_side: (c, r) => { fillNoise(c, [236, 232, 224], 0.04, r); c.fillStyle = 'rgba(170,165,155,.5)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(4, 5, 1, 6); c.fillRect(11, 5, 1, 6); },
+  gravel: (c, r) => { fillNoise(c, [136, 128, 126], 0.35, r); specks(c, [96, 92, 90], 22, r, 2); specks(c, [170, 164, 160], 14, r, 1); },
+  clay: (c, r) => { fillNoise(c, [160, 166, 179], 0.07, r); },
+  terracotta: (c, r) => { fillNoise(c, [152, 94, 67], 0.08, r); },
+  snow_block: (c, r) => { fillNoise(c, [248, 252, 252], 0.04, r); specks(c, [225, 235, 240], 6, r, 1); },
+  obsidian: (c, r) => { fillNoise(c, [20, 14, 32], 0.25, r); specks(c, [70, 40, 110], 8, r, 1); },
+  gold_block: (c, r) => { fillNoise(c, [250, 212, 60], 0.1, r); c.fillStyle = 'rgba(255,255,200,.55)'; c.fillRect(1, 1, 14, 1); c.fillRect(1, 1, 1, 14); c.fillStyle = 'rgba(150,100,10,.5)'; c.fillRect(1, 14, 14, 1); c.fillRect(14, 1, 1, 14); },
+  diamond_block: (c, r) => { fillNoise(c, [100, 220, 215], 0.1, r); c.fillStyle = 'rgba(230,255,255,.6)'; c.fillRect(1, 1, 14, 1); c.fillRect(1, 1, 1, 14); c.fillStyle = 'rgba(20,120,130,.5)'; c.fillRect(1, 14, 14, 1); c.fillRect(14, 1, 1, 14); },
+  emerald_block: (c, r) => { fillNoise(c, [60, 200, 100], 0.1, r); c.fillStyle = 'rgba(200,255,210,.55)'; c.fillRect(1, 1, 14, 1); c.fillRect(1, 1, 1, 14); c.fillStyle = 'rgba(10,100,40,.5)'; c.fillRect(1, 14, 14, 1); c.fillRect(14, 1, 1, 14); },
+  coal_block: (c, r) => { fillNoise(c, [22, 22, 24], 0.3, r); specks(c, [50, 50, 54], 12, r, 1); },
+  hay_top: (c, r) => { fillNoise(c, [196, 160, 40], 0.18, r); c.strokeStyle = 'rgba(120,80,10,.55)'; c.strokeRect(2.5, 2.5, 11, 11); },
+  hay_side: (c, r) => { fillNoise(c, [206, 172, 50], 0.2, r); c.fillStyle = rgb(150, 100, 30); c.fillRect(0, 3, 16, 2); c.fillRect(0, 11, 16, 2); for (let i = 0; i < 18; i++) px(c, Math.floor(r() * 16), Math.floor(r() * 16), [236, 206, 90]); },
+  pumpkin_top: (c, r) => { fillNoise(c, [212, 130, 24], 0.15, r); c.fillStyle = rgb(90, 120, 30); c.fillRect(6, 6, 4, 4); },
+  pumpkin_side: (c, r) => { fillNoise(c, [220, 138, 30], 0.12, r); c.fillStyle = 'rgba(120,60,0,.35)'; for (const x of [3, 7, 11]) c.fillRect(x, 0, 1, 16); },
+  glowstone: (c, r) => { fillNoise(c, [246, 196, 100], 0.22, r); specks(c, [255, 240, 170], 22, r, 2); specks(c, [200, 120, 40], 14, r, 1); },
+  sea_lantern: (c, r) => { fillNoise(c, [200, 232, 226], 0.1, r); c.fillStyle = rgb(80, 150, 160); c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); c.fillStyle = rgb(240, 255, 250); c.fillRect(4, 4, 8, 8); c.fillStyle = rgb(110, 190, 200); c.fillRect(7, 4, 2, 8); c.fillRect(4, 7, 8, 2); },
+  bookshelf_side: (c, r) => { planksPaint([160, 130, 80])(c, r); const cols = [[140, 40, 40], [50, 80, 140], [60, 120, 60], [160, 120, 40], [100, 60, 130], [200, 190, 170]]; for (const y0 of [1, 9]) { c.fillStyle = 'rgba(40,25,10,.8)'; c.fillRect(0, y0, 16, 6); let x = 0; while (x < 16) { const w = 1 + Math.floor(r() * 2); c.fillStyle = rgb(...cols[Math.floor(r() * cols.length)]); c.fillRect(x, y0 + 1, w, 5); x += w + (r() > 0.7 ? 1 : 0); } } },
+  ...Object.fromEntries(DYES.map(([k, , col]) => ['wool_' + k, wool(col)])),
+  glass_red: tintGlass([220, 60, 50]), glass_blue: tintGlass([60, 90, 220]), glass_green: tintGlass([60, 180, 80]), glass_yellow: tintGlass([235, 200, 50]),
+  door_oak_bottom: doorTile([160, 126, 78], false), door_oak_top: doorTile([160, 126, 78], true), door_oak_item: doorItem([160, 126, 78]),
+  door_spruce_bottom: doorTile([98, 72, 42], false), door_spruce_top: doorTile([98, 72, 42], true), door_spruce_item: doorItem([98, 72, 42]),
+  door_iron_bottom: doorTile(null, false, true), door_iron_top: doorTile(null, true, true), door_iron_item: doorItem(null, true),
+  trapdoor_oak: (c, r) => { planksPaint([160, 126, 78])(c, r); c.fillStyle = 'rgba(0,0,0,.4)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); c.fillRect(0, 7, 16, 2); c.fillRect(7, 0, 2, 16); },
+  torch: (c) => { c.fillStyle = rgb(110, 78, 36); c.fillRect(7, 9, 2, 7); c.fillStyle = rgb(70, 48, 20); c.fillRect(8, 9, 1, 7); c.fillStyle = rgb(255, 200, 40); c.fillRect(7, 6, 2, 3); c.fillStyle = rgb(255, 245, 160); c.fillRect(7, 7, 2, 1); c.fillStyle = rgb(255, 110, 20); c.fillRect(7, 6, 2, 1); },
+  ladder: (c) => { c.fillStyle = rgb(120, 86, 40); c.fillRect(2, 0, 2, 16); c.fillRect(12, 0, 2, 16); for (const y of [2, 6, 10, 14]) c.fillRect(3, y, 10, 2); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(3, 0, 1, 16); c.fillRect(13, 0, 1, 16); },
+  chest_top: (c, r) => { fillNoise(c, [160, 112, 48], 0.1, r); c.fillStyle = 'rgba(60,30,10,.7)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); },
+  chest_side: (c, r) => { fillNoise(c, [168, 118, 52], 0.1, r); c.fillStyle = 'rgba(60,30,10,.7)'; c.fillRect(0, 0, 16, 1); c.fillRect(0, 15, 16, 1); c.fillRect(0, 0, 1, 16); c.fillRect(15, 0, 1, 16); c.fillRect(0, 5, 16, 1); c.fillStyle = rgb(200, 200, 205); c.fillRect(7, 4, 2, 3); c.fillStyle = rgb(110, 110, 120); c.fillRect(7, 6, 2, 1); },
+  bed_top: (c, r) => { fillNoise(c, [190, 40, 40], 0.1, r); c.fillStyle = rgb(240, 240, 240); c.fillRect(0, 0, 16, 5); c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(0, 5, 16, 1); },
+  bed_side: (c, r) => { fillNoise(c, [190, 40, 40], 0.1, r); c.fillStyle = rgb(150, 110, 60); c.fillRect(0, 9, 16, 7); c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(0, 9, 16, 1); },
+  poppy: (c) => { c.fillStyle = rgb(60, 140, 40); c.fillRect(7, 7, 2, 9); c.fillRect(5, 11, 2, 2); c.fillStyle = rgb(210, 30, 30); c.fillRect(5, 3, 6, 5); c.fillStyle = rgb(120, 10, 10); c.fillRect(7, 5, 2, 2); },
+  dandelion: (c) => { c.fillStyle = rgb(60, 140, 40); c.fillRect(7, 8, 2, 8); c.fillStyle = rgb(250, 220, 40); c.fillRect(5, 4, 6, 5); c.fillStyle = rgb(210, 160, 10); c.fillRect(7, 6, 2, 2); },
+  tall_grass: (c, r) => { for (const [x, h] of [[2, 9], [5, 12], [8, 8], [10, 13], [13, 9]]) { c.fillStyle = rgb(82 + (r() * 30) | 0, 150 + (r() * 30) | 0, 48); c.fillRect(x, 16 - h, 2, h); c.fillRect(x + (r() > 0.5 ? 1 : -1), 16 - h - 1, 1, 2); } },
+});
+
 let atlas = null;
 export function atlasGrid() { return [COLS, ROWS]; }
 export function getAtlas() {
@@ -276,7 +383,7 @@ export function blockColor(key) {
 const SOUND = { grass: 'grass', dirt: 'dirt', leaves: 'grass', sand: 'sand', mars_sand: 'sand', sat_sand: 'sand', moon_dust: 'sand', log: 'wood', planks: 'wood', table: 'wood',
   glass: 'glass', ice: 'glass', ura_ice: 'glass', ring_ice: 'glass', metal: 'metal', cockpit: 'metal', fuel_tank: 'metal', oxy_tank: 'metal', engine: 'metal', heat_shield: 'metal', fin: 'metal', pad: 'metal',
   water: 'water', nep_sea: 'water', lava: 'water' };
-export const blockSound = (key) => SOUND[key] || 'stone';
+export const blockSound = (key) => SOUND[key] || (BY_KEY[key] && BY_KEY[key].sound) || 'stone';
 
 // 给界面用的图标 (data URL)
 const iconCache = {};
@@ -289,6 +396,11 @@ export function blockIcon(key) {
   const tile = (name) => {
     const i = TILE_INDEX[name]; return [(i % COLS) * TS, Math.floor(i / COLS) * TS];
   };
+  if (b.icon === 'flat') {       // 门、火把、梯子、花等: 直接画贴图
+    const [sx, sy] = tile(b.iconTile || b.tiles[0]);
+    o.drawImage(canvas, sx, sy, TS, TS, 2, 2, 28, 28);
+    iconCache[key] = out.toDataURL(); return iconCache[key];
+  }
   const [top, side] = [b.tiles[0], b.tiles[1] || b.tiles[0]];
   // 简易等距立方体
   const draw = (name, a, bb, c, d, e, f, dim) => {
@@ -307,3 +419,59 @@ export function blockIcon(key) {
   iconCache[key] = out.toDataURL();
   return iconCache[key];
 }
+
+
+// ======================================================================
+// 异形方块的碰撞盒 / 外形盒 (局部坐标 0..1)。meta: 朝向 / 开关 / 上下
+//   朝向 0=北(-z) 1=东(+x) 2=南(+z) 3=西(-x)
+// ======================================================================
+export const FACING = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const PANEL = (f, t = 3 / 16) => [[0, 0, 0, 1, 1, t], [1 - t, 0, 0, 1, 1, 1], [0, 0, 1 - t, 1, 1, 1], [0, 0, 0, t, 1, 1]][f];
+// 栅栏 / 墙 / 玻璃板会和旁边的同类方块或实心方块连起来
+export function connects(world, def, x, y, z, dx, dz) {
+  const n = BLOCKS[world.get(x + dx, y, z + dz)];
+  if (def.shape === 'pane') return n.shape === 'pane' || (n.opaque && n.solid) || n.key === 'glass';
+  return n.shape === 'fence' || n.shape === 'wall' || (n.opaque && n.solid && !n.liquid && !n.shape);
+}
+export function blockBoxes(def, meta, world, x, y, z, phys = false) {
+  switch (def.shape) {
+    case 'slab': return [(meta & 1) ? [0, 0.5, 0, 1, 1, 1] : [0, 0, 0, 1, 0.5, 1]];
+    case 'stairs': {
+      const f = meta & 3, top = (meta >> 2) & 1;
+      const step = [[0, 0, 0, 1, 1, 0.5], [0.5, 0, 0, 1, 1, 1], [0, 0, 0.5, 1, 1, 1], [0, 0, 0, 0.5, 1, 1]][f];
+      return top ? [[0, 0.5, 0, 1, 1, 1], [step[0], 0, step[2], step[3], 0.5, step[5]]] : [[0, 0, 0, 1, 0.5, 1], [step[0], 0.5, step[2], step[3], 1, step[5]]];
+    }
+    case 'fence': case 'wall': case 'pane': {
+      const fence = def.shape === 'fence', wall = def.shape === 'wall', h = phys && !def.shape.startsWith('pane') ? 1.5 : 1;
+      const a = fence ? 7 / 16 : wall ? 4 / 16 : 7 / 16, b = 1 - a, boxes = [[a, 0, a, b, h, b]];
+      const t0 = fence ? 7 / 16 : wall ? 5 / 16 : 7.5 / 16, t1 = 1 - t0;
+      let any = false;
+      for (let i = 0; i < 4; i++) {
+        const [dx, dz] = FACING[i];
+        if (!world || !connects(world, def, x, y, z, dx, dz)) continue;
+        any = true;
+        const hh = fence ? (phys ? 1.5 : null) : h;
+        const L = [[t0, 0, 0, t1, 0, a], [b, 0, t0, 1, 0, t1], [t0, 0, b, t1, 0, 1], [0, 0, t0, a, 0, t1]][i];
+        if (fence && !phys) { boxes.push([L[0], 6 / 16, L[2], L[3], 9 / 16, L[5]], [L[0], 12 / 16, L[2], L[3], 15 / 16, L[5]]); }
+        else boxes.push([L[0], 0, L[2], L[3], fence ? hh : (wall ? 14 / 16 : 1), L[5]]);
+      }
+      if (def.shape === 'pane' && !any) boxes.push([0, 0, t0, 1, 1, t1]);
+      return boxes;
+    }
+    case 'door': { const f = (meta >> 2) & 1 ? (meta + 3) & 3 : meta & 3; return [PANEL(f)]; }
+    case 'trapdoor': {
+      const f = meta & 3, open = (meta >> 2) & 1, top = (meta >> 3) & 1;
+      if (open) return [PANEL(f)];
+      return [top ? [0, 13 / 16, 0, 1, 1, 1] : [0, 0, 0, 1, 3 / 16, 1]];
+    }
+    case 'ladder': return [PANEL(meta & 3, 1 / 16)];
+    case 'torch': return [[7 / 16, 0, 7 / 16, 9 / 16, 10 / 16, 9 / 16]];
+    case 'chest': return [[1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16]];
+    case 'bed': return [[0, 0, 0, 1, 9 / 16, 1]];
+    case 'carpet': return [[0, 0, 0, 1, 1 / 16, 1]];
+    default: return [[0, 0, 0, 1, 1, 1]];
+  }
+}
+// 拼成整块的半砖 (同种半砖上下叠在一起 = 完整方块)
+export const SLAB_FULL = {};
+BLOCKS.forEach((b) => { if (b.shape === 'slab' && b.full) { const full = { sandstone_side: 'sandstone', quartz_side: 'quartz_block', planks: 'planks', spruce_planks: 'spruce_planks', birch_planks: 'birch_planks', smooth_stone: 'smooth_stone', cobble: 'cobble', stone_brick: 'stone_brick', bricks: 'bricks' }[b.full]; if (full) SLAB_FULL[b.key] = full; } });

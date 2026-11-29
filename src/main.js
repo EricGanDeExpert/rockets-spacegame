@@ -9,8 +9,9 @@ import { Hand } from './fx.js';
 import { Net } from './net.js';
 import { TouchControls } from './touch.js';
 import { Drops } from './drops.js';
+import { buildHouse } from './house.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
-import { B, BLOCKS, blockSound, blockColor } from './blocks.js';
+import { B, BLOCKS, blockSound, blockColor, SLAB_FULL, FACING } from './blocks.js';
 import { PLANETS } from './planets.js';
 import { World, WorldRenderer } from './world.js';
 import { Player } from './player.js';
@@ -79,7 +80,7 @@ class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 600);
     this.inv = new Inventory(36);
-    this.furnaces = new Map();
+    this.furnaces = new Map(); this.chests = new Map(); this.creative = false; this.newMode = 'survival';
     this.ui = new UIManager(this);
     this._uiT = 0; this._hudT = 0; this._mapT = 0;
     this.worlds = {}; this.pendingMods = {}; this.pendingSizes = {}; this._saveT = 0;
@@ -233,7 +234,10 @@ class Game {
     $('btn-start').textContent = T.start;
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
-    $('btn-start').onclick = () => this.openWorlds();
+    $('btn-start').onclick = () => { this.newMode = 'survival'; this.openWorlds(); };
+    $('btn-creative').onclick = () => { this.newMode = 'creative'; this.openWorlds(); };
+    $('mode-survival').onclick = () => { this.newMode = 'survival'; this.renderWorlds(); };
+    $('mode-creative').onclick = () => { this.newMode = 'creative'; this.renderWorlds(); };
     $('worlds-back').onclick = () => { $('worlds').classList.add('hidden'); $('menu').classList.remove('hidden'); };
     $('btn-mp').onclick = () => this.openMp();
     $('mp-back').onclick = () => { $('mp').classList.add('hidden'); $('menu').classList.remove('hidden'); };
@@ -290,6 +294,7 @@ class Game {
         return;
       }
       if (e.code === 'Enter' && this.net && this.mode === 'play') { e.preventDefault(); this.openChat(); return; }
+      if (e.code === 'Space' && this.creative && this.mode === 'play' && !e.repeat) { const now = performance.now(); if (now - (this._spT || 0) < 300) { this.player.fly = !this.player.fly; this.toast(this.player.fly ? '🕊 飞行: 开 (空格上升 / Shift 下降,再双击空格关闭)' : '飞行: 关', 1800); } this._spT = now; }
       this.player.keys[e.code] = true;
       if (this.helpOpen) { if (e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') { e.preventDefault(); this.closeHelp(); } return; }
       if ((e.code === 'KeyH' || e.code === 'F1') && ['play', 'pause', 'ui', 'space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); this.openHelp(this.helpTopicFor()); return; }
@@ -307,7 +312,7 @@ class Game {
       if (e.code === 'KeyN' && (this.mode === 'space' || this.mode === 'play')) { this.toggleMap(); return; }
       if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
-      if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
+      if (e.code === 'KeyE') { e.preventDefault(); this.openUI(this.creative ? 'creative' : 'inventory'); return; }
       if (e.code === 'KeyG') { e.preventDefault(); this.dropHeld(e.shiftKey); return; }
       if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
       if (e.code === 'KeyL' && this.hit && BLOCKS[this.hit.id].key === 'pad') { e.preventDefault(); this.openAssembly(); return; }
@@ -584,6 +589,7 @@ class Game {
       try { loaded = JSON.parse(localStorage.getItem(this.slotKey(this.slot))); } catch (e) { loaded = null; }
       cont = !!loaded;
     }
+    this.creative = !quick && !mp && (cont && loaded ? !!loaded.creative : this.newMode === 'creative');
     if (cont && loaded) { try { this.applySave(loaded); } catch (e) { console.error(e); cont = false; } }
     if (quick) { this.noSave = true; this.quickGuide = true; this.unlockAll = true; }
     if (mp) this.noSave = true;                // 联机时不覆盖你的单人存档
@@ -606,7 +612,9 @@ class Game {
       for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
-    this.toast(quick ? T.hint.quick : cont ? T.hint.cont : T.hint.start, quick ? 7000 : 1600);
+    document.body.classList.toggle('creative-on', !!this.creative);
+    if (this.creative) this.setupCreative(!cont);
+    this.toast(this.creative ? '🎨 创造模式: 方块无限,双击空格飞行,按 E 打开创造背包' : quick ? T.hint.quick : cont ? T.hint.cont : T.hint.start, quick || this.creative ? 7000 : 1600);
     if (this.touch) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
@@ -681,7 +689,8 @@ class Game {
       const harvest = Math.max(tier, 1) >= def.need;   // 徒手相当于 1 级: 石头、煤矿等不用镐也能拿到
       const mult = match ? [1, 2, 3.5, 6][tier] : 1;
       const slow = !match && def.need >= 1 ? 1.5 : 1;  // 该用工具却徒手: 慢一些
-      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.32 : 0.8) * slow) / mult;   // 挖得快一倍多
+      let need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.32 : 0.8) * slow) / mult;   // 挖得快一倍多
+      if (this.creative && def.hardness !== Infinity) need = 0.05;                                              // 创造模式: 一下就挖掉
       this.mining.t += dt;
       this._mineT = (this._mineT || 0) - dt;
       if (this._mineT <= 0) { this._mineT = 0.24; sfx.mine(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 3); }
@@ -693,12 +702,15 @@ class Game {
           for (const s of [f.inp, f.fuel, f.out]) if (s) this.inv.add(s.item, s.count);
           this.furnaces.delete(fk);
         }
+        this.breakExtras(hit, def);
         this.world.set(hit.x, hit.y, hit.z, B.air);
+        if (!this.creative) {
         this.stats.mined[def.key] = (this.stats.mined[def.key] || 0) + (harvest ? 1 : 0);
         if (harvest && def.keyFor) this.onKeyItem(def.keyFor);
         if (harvest && def.drop) { this.inv.add(def.drop, 1); this.toast('+1 ' + itemName(def.drop)); sfx.pickup(); }
         else if (!harvest) this.toast(UI.needTool);
         if (match) this.inv.damage(this.selected, 1);
+        }
         this.mining = null; sfx.break(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 26);
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
@@ -735,21 +747,105 @@ class Game {
         }
         return;
       }
+      if (!sneak && this.useShaped(hit)) { this.mouse.right = false; return; }
       if (!sneak && key === 'pad') { this.mouse.right = false; this.openAssembly(); return; }
       if (!sneak && key === 'cockpit') { this.mouse.right = false; this.openLaunch(hit); return; }
       const slot = this.inv.slots[this.selected];
-      if (slot && ITEMS[slot.item].block !== undefined) {
-        const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-        const target = BLOCKS[this.world.get(x, y, z)];
-        if ((target.key === 'air' || target.liquid) && !p.intersectsBlock(x, y, z)) {
-          if (target.key === 'lava') this.stats.placedLava++;
-          if (target.key === 'nep_sea') this.stats.placedSea = (this.stats.placedSea || 0) + 1;
-          this.stats.placedBlocks = (this.stats.placedBlocks || 0) + 1;
-          this.world.set(x, y, z, ITEMS[slot.item].block);
-          this.hand.place(); this.inv.takeFrom(this.selected, 1); sfx.place(blockSound(BLOCKS[ITEMS[slot.item].block].key));
-        }
-      }
+      if (slot && ITEMS[slot.item].block !== undefined) this.placeBlock(hit, slot);
     }
+  }
+
+  // ---------- 创造模式 ----------
+  setupCreative(isNew) {
+    this.god = true; this.unlockAll = true; this.showQuests = false; this.renderQuests(); this.health = 20;
+    if (isNew) {
+      this.inv.slots.fill(null);
+      const kit = [['planks', 64], ['oak_stairs', 64], ['oak_slab', 64], ['glass_pane', 64], ['oak_door', 16], ['torch', 64], ['oak_fence', 64], ['bed', 4], ['chest', 8],
+        ['cobble', 64], ['stone_brick', 64], ['bricks', 64], ['log', 64], ['birch_planks', 64], ['spruce_planks', 64], ['ladder', 64], ['table', 4], ['furnace', 4],
+        ['wool_white', 64], ['wool_red', 64], ['carpet_red', 64], ['carpet_white', 64], ['bookshelf', 64], ['glowstone', 64], ['sea_lantern', 64], ['poppy', 64], ['dandelion', 64],
+        ['quartz_block', 64], ['sandstone', 64], ['glass', 64], ['glass_blue', 64], ['iron_door', 8], ['oak_trapdoor', 16], ['spruce_door', 16], ['tall_grass', 64], ['pumpkin', 64]];
+      for (const [k, n] of kit) if (ITEMS[k]) this.inv.add(k, n);
+      this.selected = 0;
+    }
+    this.renderHotbar();
+  }
+  // 在玩家面前自动盖一座小木屋 (带门、窗、屋顶、床、箱子、熔炉...)
+  buildHouseHere() {
+    const p = this.player, f = this.facingIdx(), [dx, dz] = FACING[f];
+    const cx = Math.floor(p.pos.x + dx * 9), cz = Math.floor(p.pos.z + dz * 9);
+    buildHouse(this.world, cx, cz, (f + 2) & 3, this);
+    this.toast('🏠 房子盖好了!走进去看看吧 (右键开门)', 4000);
+  }
+
+  // ---------- 放置方块 (台阶、半砖、门、梯子...会按朝向和点击位置摆放) ----------
+  facingIdx() {
+    const fx = -Math.sin(this.player.yaw), fz = -Math.cos(this.player.yaw);
+    return Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 1 : 3) : (fz > 0 ? 2 : 0);
+  }
+  afterPlace(def) {
+    this.stats.placedBlocks = (this.stats.placedBlocks || 0) + 1;
+    this.hand.place(); if (!this.creative) this.inv.takeFrom(this.selected, 1); sfx.place(blockSound(def.key));
+  }
+  placeBlock(hit, slot) {
+    const p = this.player, w = this.world, def = BLOCKS[ITEMS[slot.item].block], fwd = this.facingIdx();
+    const upper = hit.ny === -1 || (hit.ny === 0 && hit.py - Math.floor(hit.py) >= 0.5);
+    // 半砖叠半砖 = 完整方块
+    if (def.shape === 'slab' && SLAB_FULL[def.key]) {
+      const hm = w.getMeta(hit.x, hit.y, hit.z);
+      if (hit.id === def.id && ((hit.ny === 1 && !(hm & 1)) || (hit.ny === -1 && (hm & 1)))) { w.set(hit.x, hit.y, hit.z, B[SLAB_FULL[def.key]]); this.afterPlace(def); return; }
+      const x0 = hit.x + hit.nx, y0 = hit.y + hit.ny, z0 = hit.z + hit.nz;
+      if (w.get(x0, y0, z0) === def.id && ((w.getMeta(x0, y0, z0) & 1) !== (upper ? 1 : 0))) { w.set(x0, y0, z0, B[SLAB_FULL[def.key]]); this.afterPlace(def); return; }
+    }
+    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+    const target = BLOCKS[w.get(x, y, z)];
+    if (!(target.key === 'air' || target.liquid || target.shape === 'cross')) return;
+    if (def.solid && p.intersectsBlock(x, y, z)) return;
+    let meta = 0;
+    switch (def.shape) {
+      case 'stairs': meta = fwd | (upper ? 4 : 0); break;
+      case 'slab': meta = upper ? 1 : 0; break;
+      case 'trapdoor': meta = fwd | (upper ? 8 : 0); break;
+      case 'door':
+        if (BLOCKS[w.get(x, y + 1, z)].key !== 'air' && !BLOCKS[w.get(x, y + 1, z)].liquid) return;
+        meta = fwd; w.set(x, y + 1, z, def.id | ((meta | 8) << 8)); break;
+      case 'ladder': {                                   // 梯子要贴着墙: 墙在哪一侧就朝哪
+        let f = hit.ny === 0 ? FACING.findIndex(([dx, dz]) => dx === -hit.nx && dz === -hit.nz) : -1;
+        if (f < 0) f = FACING.findIndex(([dx, dz]) => BLOCKS[w.get(x + dx, y, z + dz)].opaque);
+        if (f < 0) { this.toast('梯子要贴着墙放', 1400); return; }
+        meta = f; break;
+      }
+      default: break;
+    }
+    if (target.key === 'lava') this.stats.placedLava++;
+    if (target.key === 'nep_sea') this.stats.placedSea = (this.stats.placedSea || 0) + 1;
+    w.set(x, y, z, def.id | (meta << 8));
+    this.afterPlace(def);
+  }
+  // 右键: 开关门 / 活板门, 打开箱子
+  useShaped(hit) {
+    const w = this.world, def = BLOCKS[hit.id], meta = w.getMeta(hit.x, hit.y, hit.z);
+    if (def.shape === 'door') {
+      w.set(hit.x, hit.y, hit.z, def.id | ((meta ^ 4) << 8));
+      const py = meta & 8 ? hit.y - 1 : hit.y + 1;
+      if (w.get(hit.x, py, hit.z) === def.id) w.set(hit.x, py, hit.z, def.id | ((w.getMeta(hit.x, py, hit.z) ^ 4) << 8));
+      sfx.place(def.key === 'iron_door' ? 'metal' : 'wood'); return true;
+    }
+    if (def.shape === 'trapdoor') { w.set(hit.x, hit.y, hit.z, def.id | ((meta ^ 4) << 8)); sfx.place('wood'); return true; }
+    if (def.shape === 'chest') { this.openChest(hit.x + ',' + hit.y + ',' + hit.z); return true; }
+    if (def.shape === 'bed') { this.toast('🛏 好舒服的床!(放在房子里当家具)', 1800); return true; }
+    return false;
+  }
+  breakExtras(hit, def) {
+    const w = this.world, meta = w.getMeta(hit.x, hit.y, hit.z);
+    if (def.shape === 'door') { const py = meta & 8 ? hit.y - 1 : hit.y + 1; if (w.get(hit.x, py, hit.z) === def.id) w.set(hit.x, py, hit.z, B.air); }
+    if (def.shape === 'chest') {
+      const k = hit.x + ',' + hit.y + ',' + hit.z, items = this.chests.get(k);
+      if (items) { if (!this.creative) for (const s of items) if (s) this.inv.add(s.item, s.count, s.dur); this.chests.delete(k); }
+    }
+  }
+  openChest(key) {
+    if (!this.chests.has(key)) this.chests.set(key, new Array(27).fill(null));
+    this.openUI('chest', key);
   }
 
   // ---------- 火箭控制台 ----------
@@ -1151,13 +1247,14 @@ class Game {
     $('menu').classList.add('hidden'); $('worlds').classList.remove('hidden');
   }
   renderWorlds() {
+    $('mode-survival').classList.toggle('on', this.newMode !== 'creative'); $('mode-creative').classList.toggle('on', this.newMode === 'creative');
     const ago = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : s < 86400 ? Math.floor(s / 3600) + ' 小时前' : Math.floor(s / 86400) + ' 天前'; };
     const box = $('world-list'); box.innerHTML = '';
     for (let n = 1; n <= 4; n++) {
       const meta = this.slotMeta(n), card = document.createElement('div');
       card.className = 'wcard' + (meta ? '' : ' empty');
       const planet = meta && PLANETS[meta.planet] ? PLANETS[meta.planet].name : '地球';
-      card.innerHTML = `<div class="wn">${n}</div><div class="wi"><b>世界 ${n}</b><span>${meta ? `${planet} · 已完成 ${meta.keys || 0}/8 · 游玩 ${Math.max(1, Math.round((meta.play || 0) / 60))} 分钟${meta.t ? ' · ' + ago(meta.t) + '保存' : ''}` : '空世界 · 点击创建新的冒险'}</span></div><div class="wa"><button class="go">${meta ? '进入' : '创建'}</button>${meta ? '<button class="del" title="删除这个世界">删除</button>' : ''}</div>`;
+      card.innerHTML = `<div class="wn">${n}</div><div class="wi"><b>世界 ${n}${meta && meta.creative ? ' 🎨' : ''}</b><span>${meta ? `${planet}${meta.creative ? ' · 创造模式' : ''} · 已完成 ${meta.keys || 0}/8 · 游玩 ${Math.max(1, Math.round((meta.play || 0) / 60))} 分钟${meta.t ? ' · ' + ago(meta.t) + '保存' : ''}` : '空世界 · 点击创建新的冒险'}</span></div><div class="wa"><button class="go">${meta ? '进入' : '创建'}</button>${meta ? '<button class="del" title="删除这个世界">删除</button>' : ''}</div>`;
       card.querySelector('.go').onclick = () => { this.slot = n; this.start(false); };
       const del = card.querySelector('.del');
       if (del) del.onclick = () => {
@@ -1196,10 +1293,10 @@ class Game {
       const data = {
         v: 2, planet: fly ? cp.planet : this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
         inv: slots, selected: this.selected, stats: this.stats, rocketFuel: fly ? cp.fuel : this.rocketFuel, checkpoint: cp,
-        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0], inFlight: !!fly,
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0], inFlight: !!fly, creative: this.creative, chests: [...this.chests.entries()],
       };
       localStorage.setItem(this.slotKey(this.slot), JSON.stringify(data));
-      localStorage.setItem('rockets_meta_' + this.slot, JSON.stringify({ planet: data.planet, t: Date.now(), play: this.stats.playSec || 0, keys: this.stats.keys ? Object.keys(this.stats.keys).length : 0 }));
+      localStorage.setItem('rockets_meta_' + this.slot, JSON.stringify({ creative: this.creative, planet: data.planet, t: Date.now(), play: this.stats.playSec || 0, keys: this.stats.keys ? Object.keys(this.stats.keys).length : 0 }));
       this._saveFail = false;
     } catch (e) {
       if (!this._saveFail) { this._saveFail = true; this.toast('⚠ 浏览器存储已满,无法保存 — 请在主菜单删除不用的世界', 6000); }
@@ -1211,7 +1308,7 @@ class Game {
     this.inv.load(d.inv || []); this.selected = d.selected || 0;
     this.stats = { ...this.stats, ...(d.stats || {}) };
     this.rocketFuel = d.rocketFuel || 0; this.checkpoint = d.checkpoint || null; this.pendingTarget = d.pendingTarget || null;
-    this.furnaces = new Map();
+    this.furnaces = new Map(); this.chests = new Map(d.chests || []);
     for (const [k, v] of d.furnaces || []) { const f = new Furnace(); Object.assign(f, v); this.furnaces.set(k, f); }
     this.loadPlanet(d.planet || 'earth');
     if (d.pos) { this.player.pos.set(...d.pos); this.player.yaw = d.yaw || 0; this.player.pitch = d.pitch || 0; }
@@ -1237,6 +1334,7 @@ class Game {
   }
   // ---------- 生命值与环境危险 ----------
   updateVitals(dt) {
+    if (this.creative) { this.health = 20; this.o2 = 100; this.hurtFlash = 0; this.warn = ''; return; }
     const p = this.player, pl = this.planet, inv = this.inv;
     this.grace = Math.max(0, this.grace - dt);
     this.lastHurt += dt; this.hurtFlash = Math.max(0, this.hurtFlash - dt * 1.5);

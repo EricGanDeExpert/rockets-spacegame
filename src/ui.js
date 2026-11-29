@@ -2,6 +2,24 @@ import { ITEMS, itemIcon, itemName, maxStack } from './items.js';
 import { RECIPES, matchRecipe, SMELT, SMELT_TIME } from './recipes.js';
 import { UI } from './zh.js';
 import { sfx } from './audio.js';
+import { BLOCKS } from './blocks.js';
+
+// 创造背包的分类
+const TABS = [['all', '全部'], ['build', '建筑'], ['deco', '装饰'], ['func', '功能'], ['dye', '彩色'], ['nature', '自然'], ['rocket', '火箭'], ['gear', '工具装备'], ['mat', '材料']];
+const ROCKET = new Set(['cockpit', 'fuel_tank', 'oxy_tank', 'engine', 'heat_shield', 'fin', 'pad', 'beacon', 'metal', 'ceramic_block']);
+const NATURE = /ore$|^(grass|dirt|stone|sand|ice|leaves|mars_|venus_|moon_|jup_|sat_|ura_|nep_|ring_|basalt|sulfur|relic|core_|abyss)/;
+function creativeKeys(tab) {
+  const out = [];
+  for (const k of Object.keys(ITEMS)) {
+    const it = ITEMS[k], b = it.block !== undefined ? BLOCKS[it.block] : null;
+    if (b && (b.liquid || ['air', 'bedrock'].includes(b.key))) continue;
+    let cat;
+    if (b) cat = ROCKET.has(b.key) ? 'rocket' : b.cat === 'build' || !b.cat ? (NATURE.test(b.key) ? 'nature' : 'build') : b.cat;
+    else cat = it.tool || it.dmg || it.armor ? 'gear' : 'mat';
+    if (tab === 'all' || tab === cat) out.push(k);
+  }
+  return out;
+}
 
 const $ = (id) => document.getElementById(id);
 const clone = (s) => (s ? { ...s } : null);
@@ -51,7 +69,9 @@ export class UIManager {
   get inv() { return this.game.inv; }
 
   show(kind, furnaceKey) {
-    this.root.classList.remove('re'); this.kind = kind; this.furnace = furnaceKey ? this.game.furnaces.get(furnaceKey) : null;
+    this.root.classList.remove('re'); this.kind = kind;
+    this.chestSlots = kind === 'chest' ? this.game.chests.get(furnaceKey) : null; this.chestKey = kind === 'chest' ? furnaceKey : null;
+    if (kind === 'creative') { this.ctab = this.ctab || 'build'; this.cq = ''; } this.furnace = kind === 'furnace' && furnaceKey ? this.game.furnaces.get(furnaceKey) : null;
     this.cw = kind === 'table' ? 3 : kind === 'inventory' ? 2 : 0;
     this.grid = new Array(this.cw * this.cw).fill(null);
     this.out = null; this.cursor = null; this.open = true;
@@ -81,6 +101,7 @@ export class UIManager {
     if (t === 'ffuel') return [this.furnace, 'fuel'];
     if (t === 'fout') return [this.furnace, 'out'];
     if (t === 'arm') return [this.game.armor, 0];
+    if (t === 'chest') return [this.chestSlots, i];
   }
   compatible(t, i) {
     if (t !== 'inv' && t !== 'craft') return false;
@@ -88,6 +109,7 @@ export class UIManager {
     return !!c && maxStack(c.item) > 1 && (!sl || (sl.item === c.item && sl.count < maxStack(sl.item)));
   }
   onMouse(e) {
+    if (this.kind === 'creative') { this.creativeClick(e); return; }
     const book = e.target.closest('[data-book]');
     if (book) { e.preventDefault(); this.bookClick(book.dataset.book, book.dataset.act); return; }
     const el = e.target.closest('.slot');
@@ -284,23 +306,55 @@ export class UIManager {
     }
     return `<div class="slot ${extra}" data-t="${t}" data-i="${i}" title="${s ? itemName(s.item) : ''}">${inner}</div>`;
   }
+  // ---- 创造背包 ----
+  creativeGridHTML() {
+    const q = (this.cq || '').trim().toLowerCase();
+    return creativeKeys(this.ctab).filter((k) => !q || itemName(k).toLowerCase().includes(q) || k.includes(q)).map((k) => `<div class="citem" data-k="${k}" title="${itemName(k)}"><img src="${itemIcon(k)}" alt=""></div>`).join('') || '<div class="cnone">没有找到</div>';
+  }
+  renderCreative() {
+    const inv = this.inv, sel = this.game.selected;
+    let hb = '<div class="row">'; for (let i = 0; i < 9; i++) { const s = inv.slots[i]; hb += `<div class="slot ${i === sel ? 'selc' : ''}" data-hb="${i}" title="${s ? itemName(s.item) : ''}">${s ? `<img src="${itemIcon(s.item)}" alt="">${s.count > 1 ? `<span class="n">${s.count}</span>` : ''}` : ''}</div>`; }
+    hb += '</div>';
+    this.root.innerHTML = `<div class="panel cpanel"><h3>🎨 创造背包 <input id="c-search" placeholder="🔍 搜索方块…" value="${this.cq || ''}" autocomplete="off"><button id="c-house" class="hlink go">🏠 一键盖房子</button><button class="hlink" data-help="creative">❓ 怎么用</button></h3>
+      <div class="ctabs">${TABS.map(([k, n]) => `<button class="ctab ${k === this.ctab ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>
+      <div class="cgrid">${this.creativeGridHTML()}</div>
+      <div class="sep"></div><div class="chint">点方块 = 放进当前选中的格子 (Shift+点 = 放进背包空位) · 点下面的格子选中它 · 右键清空</div>${hb}</div>`;
+    const inp = $('c-search'); if (inp) inp.oninput = () => { this.cq = inp.value; this.root.querySelector('.cgrid').innerHTML = this.creativeGridHTML(); };
+  }
+  creativeClick(e) {
+    const g = this.game, inv = this.inv;
+    const tab = e.target.closest('[data-tab]'); if (tab) { e.preventDefault(); this.ctab = tab.dataset.tab; this.renderCreative(); return; }
+    if (e.target.closest('#c-house')) { e.preventDefault(); g.closeUI(); g.buildHouseHere(); return; }
+    const it = e.target.closest('.citem');
+    if (it) {
+      e.preventDefault(); const k = it.dataset.k, n = ITEMS[k].dur ? 1 : maxStack(k);
+      if (e.shiftKey) { inv.add(k, n); } else { inv.slots[g.selected] = { item: k, count: n }; if (ITEMS[k].dur) inv.slots[g.selected].dur = ITEMS[k].dur; }
+      sfx.click(); g.renderHotbar(); this.renderCreative(); return;
+    }
+    const hb = e.target.closest('[data-hb]');
+    if (hb) { e.preventDefault(); const i = +hb.dataset.hb; if (e.button === 2) inv.slots[i] = null; else g.select(i); g.renderHotbar(); this.renderCreative(); }
+  }
   render() {
+    if (this.kind === 'creative') { this.renderCreative(); return; }
     const f = this.furnace;
     let top = '';
     if (this.cw) {
       let g = '';
       for (let y = 0; y < this.cw; y++) { g += '<div class="row">'; for (let x = 0; x < this.cw; x++) g += this.slotHTML('craft', y * this.cw + x, this.grid[y * this.cw + x]); g += '</div>'; }
       top = `<div class="craftbox"><div class="armbox"><small>盔甲</small>${this.slotHTML('arm', 0, this.game.armor[0])}<small>防御 ${this.game.armorPoints()}</small></div><div class="grid">${g}</div><div class="arrow">➜</div>${this.slotHTML('out', 0, this.out, 'big')}</div>`;
+    } else if (this.kind === 'chest') {
+      let g = ''; for (let r = 0; r < 3; r++) { g += '<div class="row">'; for (let c = 0; c < 9; c++) g += this.slotHTML('chest', r * 9 + c, this.chestSlots[r * 9 + c]); g += '</div>'; }
+      top = `<div class="chestbox">${g}</div>`;
     } else if (f) {
       const flame = f.burnMax ? Math.max(0, f.burn / f.burnMax) : 0, prog = f.prog / SMELT_TIME;
       top = `<div class="craftbox furn"><div class="col">${this.slotHTML('fin', 0, f.inp)}<div class="flame"><i style="height:${flame * 100}%"></i></div>${this.slotHTML('ffuel', 0, f.fuel)}</div>
         <div class="arrow bar"><i style="width:${prog * 100}%"></i></div>${this.slotHTML('fout', 0, f.out, 'big')}</div>`;
     }
-    const title = this.kind === 'table' ? UI.table : this.kind === 'furnace' ? UI.furnace : UI.inventory;
+    const title = this.kind === 'table' ? UI.table : this.kind === 'furnace' ? UI.furnace : this.kind === 'chest' ? '📦 箱子' : UI.inventory;
     const rowHTML = (from, to) => { let h = '<div class="row">'; for (let i = from; i < to; i++) h += this.slotHTML('inv', i, this.inv.slots[i]); return h + '</div>'; };
     const oldScroll = this.root.querySelector('.detail')?.scrollTop || 0, oldList = this.root.querySelector('.bklist')?.scrollTop || 0;
     this.root.innerHTML = `<div class="panel"><h3>${title}<button class="hlink" data-help="${this.kind === 'furnace' ? 'furnace' : 'craft'}">❓ 怎么用</button></h3>${top}
-      <div class="rows">${rowHTML(9, 18)}${rowHTML(18, 27)}${rowHTML(27, 36)}</div><div class="sep"></div>${rowHTML(0, 9)}</div>${this.bookHTML()}
+      <div class="rows">${rowHTML(9, 18)}${rowHTML(18, 27)}${rowHTML(27, 36)}</div><div class="sep"></div>${rowHTML(0, 9)}</div>${this.kind === 'chest' ? '' : this.bookHTML()}
       <div id="cursor-item">${this.cursor ? `<img src="${itemIcon(this.cursor.item)}" alt=""><span class="n">${this.cursor.count > 1 ? this.cursor.count : ''}</span>` : ''}</div>`;
     const d = this.root.querySelector('.detail'), l = this.root.querySelector('.bklist');
     if (d) d.scrollTop = oldScroll; if (l) l.scrollTop = oldList;

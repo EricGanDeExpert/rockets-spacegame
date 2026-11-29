@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { B, BLOCKS, tileUV, getAtlas, atlasGrid } from './blocks.js';
+import { B, BLOCKS, tileUV, getAtlas, atlasGrid, blockBoxes } from './blocks.js';
 import { fbm, noise2, mulberry32 } from './noise.js';
 
 export const CS = 16;   // 区块宽度
@@ -12,7 +12,8 @@ export class World {
     this.nc = planet.size;            // 每边区块数
     this.sizeX = this.sizeZ = this.nc * CS;
     this.chunks = new Array(this.nc * this.nc);
-    for (let i = 0; i < this.chunks.length; i++) this.chunks[i] = new Uint8Array(CS * H * CS);
+    this.metas = new Array(this.nc * this.nc);          // 方块附加数据: 朝向 / 开关 / 上下
+    for (let i = 0; i < this.chunks.length; i++) { this.chunks[i] = new Uint8Array(CS * H * CS); this.metas[i] = new Uint8Array(CS * H * CS); }
     this.heights = new Int16Array(this.sizeX * this.sizeZ);
     this.topS = new Int16Array(this.sizeX * this.sizeZ).fill(-2);   // 最高的不透光方块 (-2 = 还没算)
     this.topL = new Int16Array(this.sizeX * this.sizeZ).fill(-2);   // 含树叶的最高点
@@ -30,12 +31,17 @@ export class World {
     const c = this.chunks[(x >> 4) + (z >> 4) * this.nc];
     return c[((y * CS) + (z & 15)) * CS + (x & 15)];
   }
-  set(x, y, z, id, silent = false) {
+  getMeta(x, y, z) {
+    if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return 0;
+    return this.metas[(x >> 4) + (z >> 4) * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)];
+  }
+  // v = 方块 id + 附加数据 * 256 (只有异形方块 / 门 / 台阶才有附加数据)
+  set(x, y, z, v, silent = false) {
     if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return false;
-    const cx = x >> 4, cz = z >> 4;
-    this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
+    const cx = x >> 4, cz = z >> 4, id = v & 255, ci = ((y * CS) + (z & 15)) * CS + (x & 15);
+    this.chunks[cx + cz * this.nc][ci] = id; this.metas[cx + cz * this.nc][ci] = v >> 8;
     this.topS[x * this.sizeZ + z] = -2; this.topL[x * this.sizeZ + z] = -2;
-    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); this.edits = (this.edits || 0) + 1; if (!silent && this.onEdit) this.onEdit(x, y, z, id); this.lqPush(x, y, z); }
+    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, v); this.edits = (this.edits || 0) + 1; if (!silent && this.onEdit) this.onEdit(x, y, z, v); this.lqPush(x, y, z); }
     if (this.onDirty) {
       this.onDirty(cx, cz);
       if ((x & 15) === 0) this.onDirty(cx - 1, cz);
@@ -459,6 +465,11 @@ export const FACES = [
 ];
 for (const f of FACES) { const ax = f.d.findIndex((v) => v !== 0); f.a1 = (ax + 1) % 3; f.a2 = (ax + 2) % 3; }
 export const UVC = [[0, 0], [1, 0], [1, 1], [0, 1]];
+// 每个面: 贴图的 u / v 分别对应哪根坐标轴 (以及是否反向) —— 异形方块按几何位置裁剪贴图要用
+for (const f of FACES) for (const which of [0, 1]) for (let ax = 0; ax < 3; ax++) for (const flip of [0, 1]) {
+  const nm = which ? 'v' : 'u';
+  if (f['t' + nm] === undefined && f.v.every((vv, k) => (flip ? 1 - vv[ax] : vv[ax]) === UVC[k][which])) { f['t' + nm] = ax; f['f' + nm] = flip; }
+}
 const uvCache = {};
 export function uvOf(key) { return uvCache[key] || (uvCache[key] = tileUV(key)); }
 
@@ -496,13 +507,49 @@ export function buildChunk(world, cx, cz) {
     }
     return 0;
   };
+  // 异形方块 (台阶、半砖、门、栅栏、火把...): 按外形盒生成网格
+  const emitShaped = (wx, y, wz, def, meta, emit) => {
+    const dst = P.s;
+    const push = (corners, uvs, l, warm) => {
+      const base = dst.pos.length / 3;
+      for (let k = 0; k < 4; k++) {
+        dst.pos.push(corners[k][0], corners[k][1], corners[k][2]); dst.uv.push(uvs[k][0], uvs[k][1]);
+        dst.col.push((TINT_SHADE[0] + (TINT_SUN[0] - TINT_SHADE[0]) * warm) * l * emit, (TINT_SHADE[1] + (TINT_SUN[1] - TINT_SHADE[1]) * warm) * l * emit, (TINT_SHADE[2] + (TINT_SUN[2] - TINT_SHADE[2]) * warm) * l * emit);
+      }
+      dst.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
+    if (def.shape === 'cross') {
+      const [u0, v0, u1, v1] = uvOf(def.tiles[0]), l = Math.max(0.6, skyAt(wx, y, wz)) * 0.95;
+      const quads = [[[0.1, 0, 0.1], [0.9, 0, 0.9], [0.9, 1, 0.9], [0.1, 1, 0.1]], [[0.1, 0, 0.9], [0.9, 0, 0.1], [0.9, 1, 0.1], [0.1, 1, 0.9]]];
+      const uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+      for (const q of quads) { const c = q.map((p) => [wx + p[0], y + p[1], wz + p[2]]); push(c, uvs, l, 0.8); push([c[3], c[2], c[1], c[0]], [uvs[3], uvs[2], uvs[1], uvs[0]], l, 0.8); }
+      return;
+    }
+    const boxes = blockBoxes(def, meta, world, wx, y, wz);
+    for (const bx of boxes) for (const f of FACES) {
+      const A = f.d.findIndex((v) => v !== 0);
+      if (f.d[A] > 0 ? bx[3 + A] === 1 : bx[A] === 0) { if (BLOCKS[world.get(wx + f.d[0], y + f.d[1], wz + f.d[2])].opaque) continue; }
+      const tile = def.shape === 'door' ? def.tiles[(meta >> 3) & 1 ? 0 : 1] : (def.tiles[f.t] || def.tiles[def.tiles.length > 1 ? 1 : 0]);
+      const [u0, v0, u1, v1] = uvOf(tile);
+      const sk = skyAt(wx + f.d[0], y + f.d[1], wz + f.d[2]), l = f.s * Math.max(0.5, sk) * 0.97, warm = Math.max(0, Math.min(1, (f.s - 0.5) * 2 * sk));
+      const corners = [], uvs = [];
+      for (let k = 0; k < 4; k++) {
+        const vv = f.v[k], lc = [vv[0] ? bx[3] : bx[0], vv[1] ? bx[4] : bx[1], vv[2] ? bx[5] : bx[2]];
+        corners.push([wx + lc[0], y + lc[1], wz + lc[2]]);
+        const u = f.fu ? 1 - lc[f.tu] : lc[f.tu], v = f.fv ? 1 - lc[f.tv] : lc[f.tv];
+        uvs.push([u0 + (u1 - u0) * u, v0 + (v1 - v0) * v]);
+      }
+      push(corners, uvs, l, warm);
+    }
+  };
   for (let y = 0; y < H; y++) for (let z = 0; z < CS; z++) for (let x = 0; x < CS; x++) {
     const wx = bx0 + x, wz = bz0 + z;
     const id = world.chunks[cx + cz * world.nc][((y * CS) + z) * CS + x];
     if (id === 0) continue;
     const def = BLOCKS[id];
-    const emit = EMIT[id] || 1;
+    const emit = EMIT[id] || def.emit || 1;
     if (rset && RKEYS.has(def.key) && rset.has(wx + ',' + y + ',' + wz)) continue;   // 平滑火箭模型代替方块
+    if (def.shape) { emitShaped(wx, y, wz, def, world.metas[cx + cz * world.nc][((y * CS) + z) * CS + x], emit); continue; }
     for (const f of FACES) {
       const nx = wx + f.d[0], ny = y + f.d[1], nz = wz + f.d[2];
       const n = world.get(nx, ny, nz);

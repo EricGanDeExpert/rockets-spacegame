@@ -526,3 +526,28 @@ body.touch #tc-ground { z-index: 1; }
 #victory .vstats { display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; margin: 12px 0 22px; }
 #victory .vstats div { min-width: 96px; background: #ffffff14; border: 1px solid #ffffff30; border-radius: 14px; padding: 12px 14px; }
 #victory .vstats b { display: block; font-size: 34px; color: #ffd34a; } #victory .vstats span { font-size: 13px; color: #cfe0ff; }
+
+/* 创造模式 */
+#btn-creative.creative { background: linear-gradient(180deg, #b58cf0, #7a4fd0); border-color: #4b2c93; color: #fff; }
+#mode-pick { display: flex; gap: 10px; justify-content: center; margin: 4px 0 14px; }
+#mode-pick .mode { font: inherit; font-size: 17px; padding: 8px 20px; border-radius: 12px; border: 2px solid #ffffff44; background: #ffffff14; color: #fff; cursor: pointer; }
+#mode-pick .mode.on { background: #ffd34a; color: #1a1400; border-color: #fff; font-weight: 700; }
+
+/* 创造背包 / 箱子 */
+.cpanel { min-width: min(820px, 94vw); }
+.cpanel h3 { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cpanel #c-search { font: inherit; font-size: 15px; padding: 6px 12px; border-radius: 10px; border: 1px solid #ffffff44; background: #0006; color: #fff; width: 200px; }
+.cpanel #c-house.go { background: linear-gradient(180deg, #ffb347, #f08a24); color: #2a1400; border-color: #fff8; font-weight: 800; }
+.ctabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.ctab { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 9px; border: 1px solid #ffffff33; background: #ffffff10; color: #dbe6ff; cursor: pointer; }
+.ctab.on { background: #ffd34a; color: #1a1400; font-weight: 700; }
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, 46px); gap: 4px; max-height: 42vh; overflow: auto; padding: 4px; background: #00000030; border-radius: 10px; }
+.citem { width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; background: #ffffff12; border: 1px solid #ffffff22; border-radius: 6px; cursor: pointer; }
+.citem:hover { background: #ffd34a55; border-color: #ffd34a; }
+.citem img { width: 34px; height: 34px; image-rendering: pixelated; pointer-events: none; }
+.cnone { color: #fff9; padding: 14px; }
+.chint { font-size: 13px; color: #fffa; margin: 4px 0 6px; }
+.slot.selc { outline: 3px solid #ffd34a; }
+.chestbox { margin-bottom: 8px; }
+#touch #tb-fly { display: none; right: calc(190px + env(safe-area-inset-right)); bottom: 190px; width: 46px !important; height: 46px !important; font-size: 20px !important; }
+body.touch.creative-on #touch #tb-fly { display: block; }

@@ -14,6 +14,7 @@ export class TouchControls {
         <button id="tb-jump" class="tb" aria-label="跳">⤒</button>
         <button id="tb-run" class="tb sm" aria-label="跑">🏃</button>
         <button id="tb-drop" class="tb sm" aria-label="丢东西">🎁</button>
+        <button id="tb-fly" class="tb sm" aria-label="飞行">🕊</button>
       </div>
       <div id="tc-space">
         <div class="sp-l"><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div>
@@ -38,6 +39,7 @@ export class TouchControls {
     this.hold('tb-use', () => { if (game.mode === 'play') { game.mouse.right = true; game.placeCooldown = 0; } }, () => { game.mouse.right = false; });
     this.hold('tb-jump', () => { game.player.keys.Space = true; }, () => { game.player.keys.Space = false; });
     this.tap('tb-drop', () => game.dropHeld(false));
+    this.tap('tb-fly', () => { if (game.creative) { game.player.fly = !game.player.fly; game.toast(game.player.fly ? '飞行: 开 (⤒ 上升)' : '飞行: 关', 1400); } else game.toast('创造模式才能飞行', 1400); });
     this.tap('tb-run', () => { this.run = !this.run; $('tb-run').classList.toggle('on', this.run); });
     // 太空按钮
     $('tc-space').querySelectorAll('button').forEach((b) => {
@@ -47,7 +49,7 @@ export class TouchControls {
     // 菜单按钮
     this.tap('tm-rm', () => { const u = game.ui; u.rightMode = !u.rightMode; $('tm-rm').classList.toggle('on', u.rightMode); game.toast(u.rightMode ? '单个模式: 点格子 = 只放 / 只拿一个 (或一半)' : '普通模式: 点格子 = 整堆', 2200); });
     this.tap('tm-pause', () => game.touchPause());
-    this.tap('tm-inv', () => { if (game.mode === 'play') game.openUI('inventory'); else if (game.mode === 'ui') game.closeUI(); });
+    this.tap('tm-inv', () => { if (game.mode === 'play') game.openUI(game.creative ? 'creative' : 'inventory'); else if (game.mode === 'ui') game.closeUI(); });
     this.tap('tm-quest', () => { game.showQuests = !game.showQuests; game.renderQuests(); });
     this.tap('tm-view', () => game.touchView());
     this.tap('tm-chat', () => { if (game.net) game.openChat(); else game.toast('联机时才能聊天 (主菜单 → 联机游戏)'); });

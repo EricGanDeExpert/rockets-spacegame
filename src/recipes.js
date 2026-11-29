@@ -11,6 +11,15 @@ const tools = (mat, head) => [
 
 export const RECIPES = [
   L(['log'], 'planks', 4),
+  // 盖房子用的 (生存模式也能做)
+  S([['planks', 'planks', 'planks']], 'oak_slab', 6), S([['planks', '', ''], ['planks', 'planks', ''], ['planks', 'planks', 'planks']], 'oak_stairs', 4),
+  S([['planks', 'stick', 'planks'], ['planks', 'stick', 'planks']], 'oak_fence', 3), S([['planks', 'planks'], ['planks', 'planks'], ['planks', 'planks']], 'oak_door', 3),
+  S([['planks', 'planks', 'planks'], ['planks', 'planks', 'planks']], 'oak_trapdoor', 2), S([['stick', '', 'stick'], ['stick', 'stick', 'stick'], ['stick', '', 'stick']], 'ladder', 3),
+  S([['coal'], ['stick']], 'torch', 4), S([['planks', 'planks', 'planks'], ['planks', '', 'planks'], ['planks', 'planks', 'planks']], 'chest'),
+  S([['glass', 'glass', 'glass'], ['glass', 'glass', 'glass']], 'glass_pane', 16), S([['cobble', 'cobble', 'cobble'], ['cobble', 'cobble', 'cobble']], 'cobble_wall', 6),
+  S([['cobble', 'cobble'], ['cobble', 'cobble']], 'smooth_stone', 4), S([['sand', 'sand'], ['sand', 'sand']], 'sandstone'), S([['clay', 'clay'], ['clay', 'clay']], 'bricks'),
+  S([['planks', 'planks', 'planks'], ['planks', 'planks', 'planks'], ['planks', 'planks', 'planks']], 'bookshelf'), S([['cobble', 'cobble', 'cobble']], 'cobble_slab', 6),
+  S([['sand', 'gravel'], ['gravel', 'sand']], 'gravel', 4),
   S([['planks'], ['planks'], ['stick']], 'wood_sword'), S([['cobble'], ['cobble'], ['stick']], 'stone_sword'), S([['iron_ingot'], ['iron_ingot'], ['stick']], 'iron_sword'),
   S([['he3'], ['iron_ingot'], ['stick']], 'he3_sword'), S([['venus_core'], ['iron_ingot'], ['stick']], 'venus_sword'), S([['abyss_core'], ['iron_ingot'], ['stick']], 'abyss_sword'),
   S([['he3', 'venus_core', 'abyss_core'], ['metal_hydrogen', 'iron_ingot', 'ura_diamond'], ['ring_crystal', 'stick', 'mars_relic']], 'star_sword'),
