@@ -1,10 +1,10 @@
 # 🚀 火箭太空探险 / Rockets
 
-A Minecraft-style 3D voxel game in the browser (desktop + phone): mine, craft, build a rocket, fly the solar system, unlock 8 worlds, and play with friends in real time.
+一款像《我的世界》的 3D 方块游戏,在浏览器里就能玩 (电脑 + 手机):挖矿、合成、造火箭、飞越太阳系、解锁 8 个世界,还能和朋友实时联机。
 
-**Play:** https://rockets-spacegame.vercel.app · **Presenting it?** see [`PRESENTING.md`](PRESENTING.md) · **Demo video / slides:** [`presentation/`](presentation)
+**在线玩:** https://rockets-spacegame.vercel.app · **要演示?** 看 [`PRESENTING.md`](PRESENTING.md) · **演示视频 / 幻灯片:** [`presentation/`](presentation)
 
-**Highlights:** sandbox crafting · auto-assembled rockets · first-person launch & landing · solar-system map with autopilot · 8 worlds with unique hazards · swords/armor/creatures · flowing water · real-time co-op/PVP rooms with shared quest progress and item dropping · touch controls · full Chinese UI · zero image/audio assets (everything generated in code).
+**亮点:** 沙盒合成 · 自动组装火箭 · 第一人称发射与降落 · 带自动航行的太阳系地图 · 8 个各有危险的世界 · 剑/盔甲/生物 · 会流动的水 · 实时合作/对战房间 (共享任务进度、互相丢东西) · 触屏操作 · 完整中文界面 · 没有任何图片/音频素材 (全部由代码生成)。
 
 ---
 
