@@ -114,7 +114,7 @@ class Game {
     this.hand = new Hand(this);
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
-    try { if (sessionStorage.getItem('rockets_autostart') === 'new') { sessionStorage.removeItem('rockets_autostart'); setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
+    try { const au = sessionStorage.getItem('rockets_autostart'); if (au && au.startsWith('slot:')) { sessionStorage.removeItem('rockets_autostart'); this.slot = +au.slice(5) || 1; setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
   }
 
   // ---------- 角色外观 ----------
@@ -231,7 +231,8 @@ class Game {
     $('btn-start').textContent = T.start;
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
-    $('btn-start').onclick = () => this.start(false);
+    $('btn-start').onclick = () => this.openWorlds();
+    $('worlds-back').onclick = () => { $('worlds').classList.add('hidden'); $('menu').classList.remove('hidden'); };
     $('btn-mp').onclick = () => this.openMp();
     $('mp-back').onclick = () => { $('mp').classList.add('hidden'); $('menu').classList.remove('hidden'); };
     $('mp-join').onclick = () => this.joinRoom();
@@ -246,9 +247,9 @@ class Game {
     $('demo-exit').onclick = () => location.reload();
     $('btn-quick').textContent = T.quick; $('btn-quick').onclick = () => this.start(false, true);
     $('btn-continue').textContent = T.cont;
-    if (this.hasSave()) $('btn-continue').classList.remove('hidden');
-    $('btn-continue').onclick = () => this.start(true);
     addEventListener('beforeunload', () => { this.save(); if (this.net) this.net.close(); });
+    addEventListener('pagehide', () => this.save());
+    addEventListener('blur', () => this.save());
     const wake = () => { if (!sfx.ready) { sfx.init(); if (this.mode === 'menu') { sfx.setMood('menu'); sfx.setAmbience('menu'); } } };
     addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     document.addEventListener('click', (e) => { if (e.target.closest('button, .slot, .bk, .dst')) sfx.click(); }, true);
@@ -493,7 +494,7 @@ class Game {
       setTimeout(() => { this._confirmNewW = false; $('p-new').textContent = '🌍 新建世界'; }, 4000); return;
     }
     this.noSave = true;        // 关页面时不要再把旧世界存回去
-    try { localStorage.removeItem('rockets_save_v1'); sessionStorage.setItem('rockets_autostart', 'new'); } catch (e) { /* 忽略 */ }
+    try { localStorage.removeItem(this.slotKey(this.slot || 1)); localStorage.removeItem('rockets_meta_' + (this.slot || 1)); sessionStorage.setItem('rockets_autostart', 'slot:' + (this.slot || 1)); } catch (e) { /* 忽略 */ }
     location.reload();
   }
 
@@ -543,15 +544,16 @@ class Game {
 
   async start(cont = false, quick = false, mp = false) {
     sfx.init(); this.removeMenuRocket(); sfx.setMood(this.planetId); sfx.setAmbience(this.planetId);
-    if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
-    else if (!quick && !mp && this.hasSave() && !this._confirmNew) {
-      this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
-      setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
+    let loaded = null;
+    if (!quick && !mp) {
+      this.slot = this.slot || 1;
+      try { loaded = JSON.parse(localStorage.getItem(this.slotKey(this.slot))); } catch (e) { loaded = null; }
+      cont = !!loaded;
     }
+    if (cont && loaded) { try { this.applySave(loaded); } catch (e) { console.error(e); cont = false; } }
     if (quick) { this.noSave = true; this.quickGuide = true; this.unlockAll = true; }
     if (mp) this.noSave = true;                // 联机时不覆盖你的单人存档
-    if (!cont && !quick && !mp) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
-    $('menu').classList.add('hidden');
+    $('menu').classList.add('hidden'); $('worlds').classList.add('hidden');
     $('loading').classList.remove('hidden');
     $('loading-text').textContent = T.loading;
     this.mode = 'loading';
@@ -575,6 +577,7 @@ class Game {
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
     this.lockPointer();
+    this.save();                // 新世界一进来就先存一份
   }
 
   resize() {
@@ -781,8 +784,9 @@ class Game {
     this.checkpoint = { planet: this.planetId, rel, fuel: this.rocketFuel };
     this.rocket = { rel, capacity: stats.capacity, stats, fuel: this.rocketFuel - ascentCost(this.planet) };
     for (const b of blocks) this.world.set(b.x, b.y, b.z, B.air);
-    $('launch').classList.add('hidden'); this.scan = null; this.save();
+    $('launch').classList.add('hidden'); this.scan = null;
     this.mode = 'ascent'; this.model.root.visible = false;
+    this.save();                // 立刻存: 飞行中退出也会回到发射台、火箭还在
     $('hud').classList.add('cinema');
     this.cine.start('ascent', rel, pad);
   }
@@ -1091,22 +1095,68 @@ class Game {
   }
 
   // ---------- 存档 ----------
-  hasSave() { try { return !!localStorage.getItem('rockets_save_v1'); } catch (e) { return false; } }
+  // ---- 多世界存档: 4 个独立的世界位 (rockets_world_1..4), 随时自动保存 ----
+  slotKey(n) { return 'rockets_world_' + n; }
+  migrateLegacy() {      // 旧版单存档 -> 世界 1
+    try {
+      const old = localStorage.getItem('rockets_save_v1');
+      if (old && !localStorage.getItem(this.slotKey(1))) { localStorage.setItem(this.slotKey(1), old); try { const d = JSON.parse(old); localStorage.setItem('rockets_meta_1', JSON.stringify({ planet: d.planet, t: Date.now(), play: (d.stats && d.stats.playSec) || 0, keys: d.stats && d.stats.keys ? Object.keys(d.stats.keys).length : 0 })); } catch (e) { /* 忽略 */ } }
+      if (old) localStorage.removeItem('rockets_save_v1');
+    } catch (e) { /* 忽略 */ }
+  }
+  slotMeta(n) { try { const m = localStorage.getItem('rockets_meta_' + n); if (m) return JSON.parse(m); return localStorage.getItem(this.slotKey(n)) ? { planet: 'earth', t: 0, play: 0, keys: 0 } : null; } catch (e) { return null; } }
+  hasSave() { return [1, 2, 3, 4].some((n) => this.slotMeta(n)); }
+  openWorlds() {
+    this.migrateLegacy(); this.renderWorlds();
+    $('menu').classList.add('hidden'); $('worlds').classList.remove('hidden');
+  }
+  renderWorlds() {
+    const ago = (t) => { if (!t) return ''; const s = (Date.now() - t) / 1000; return s < 60 ? '刚刚' : s < 3600 ? Math.floor(s / 60) + ' 分钟前' : s < 86400 ? Math.floor(s / 3600) + ' 小时前' : Math.floor(s / 86400) + ' 天前'; };
+    const box = $('world-list'); box.innerHTML = '';
+    for (let n = 1; n <= 4; n++) {
+      const meta = this.slotMeta(n), card = document.createElement('div');
+      card.className = 'wcard' + (meta ? '' : ' empty');
+      const planet = meta && PLANETS[meta.planet] ? PLANETS[meta.planet].name : '地球';
+      card.innerHTML = `<div class="wn">${n}</div><div class="wi"><b>世界 ${n}</b><span>${meta ? `${planet} · 已完成 ${meta.keys || 0}/8 · 游玩 ${Math.max(1, Math.round((meta.play || 0) / 60))} 分钟${meta.t ? ' · ' + ago(meta.t) + '保存' : ''}` : '空世界 · 点击创建新的冒险'}</span></div><div class="wa"><button class="go">${meta ? '进入' : '创建'}</button>${meta ? '<button class="del" title="删除这个世界">删除</button>' : ''}</div>`;
+      card.querySelector('.go').onclick = () => { this.slot = n; this.start(false); };
+      const del = card.querySelector('.del');
+      if (del) del.onclick = () => {
+        if (del.dataset.sure) { try { localStorage.removeItem(this.slotKey(n)); localStorage.removeItem('rockets_meta_' + n); } catch (e) { /* 忽略 */ } this.renderWorlds(); return; }
+        del.dataset.sure = 1; del.textContent = '再点一次删除'; setTimeout(() => { if (del.isConnected) { delete del.dataset.sure; del.textContent = '删除'; } }, 3000);
+      };
+      box.appendChild(card);
+    }
+  }
+  // 每 10 秒 + 方块改动后 1.5 秒自动存档 (飞行中也存)
+  autosave(dt) {
+    if (this.noSave || !this.slot || this.mode === 'menu' || this.mode === 'loading') return;
+    if (this.mode === 'play') this.stats.playSec = (this.stats.playSec || 0) + dt;
+    this._saveT += dt; if (this._saveT > 10) { this._saveT = 0; this.save(); }
+    if (this.world) { const ed = this.world.edits || 0; if (ed !== this._edits) { this._edits = ed; this._editT = 1.5; } if (this._editT > 0 && (this._editT -= dt) <= 0) this.save(); }
+  }
+  // 在地面 / 菜单 / 飞行中都能存: 飞行时记成"在发射台旁、火箭还在",重新进入不会丢火箭
   save() {
-    if (this.noSave) return;
-    if (!['play', 'pause', 'ui'].includes(this.mode) || !this.player) return;
+    if (this.noSave || !this.player || !this.slot) return;
+    const flying = ['space', 'ascent', 'descent'].includes(this.mode) || this.mode === 'dead';
+    if (!flying && !['play', 'pause', 'ui'].includes(this.mode)) return;
     try {
       const worlds = { ...this.pendingMods };
       const sizes = { ...this.pendingSizes };
       for (const [id, w] of Object.entries(this.worlds)) { worlds[id] = w.modsToArray(); sizes[id] = w.sizeX; }
       const f = [...this.furnaces.entries()].map(([k, v]) => [k, { inp: v.inp, fuel: v.fuel, out: v.out, burn: v.burn, burnMax: v.burnMax, prog: v.prog }]);
-      const p = this.player;
-      localStorage.setItem('rockets_save_v1', JSON.stringify({
-        v: 1, planet: this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
-        inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: this.rocketFuel, checkpoint: this.checkpoint,
-        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0],
-      }));
-    } catch (e) { /* 存储空间不足时忽略 */ }
+      const p = this.player, cp = this.checkpoint;
+      const fly = flying && cp && cp.rel;
+      const data = {
+        v: 2, planet: fly ? cp.planet : this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
+        inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: fly ? cp.fuel : this.rocketFuel, checkpoint: cp,
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0], inFlight: !!fly,
+      };
+      localStorage.setItem(this.slotKey(this.slot), JSON.stringify(data));
+      localStorage.setItem('rockets_meta_' + this.slot, JSON.stringify({ planet: data.planet, t: Date.now(), play: this.stats.playSec || 0, keys: this.stats.keys ? Object.keys(this.stats.keys).length : 0 }));
+      this._saveFail = false;
+    } catch (e) {
+      if (!this._saveFail) { this._saveFail = true; this.toast('⚠ 浏览器存储已满,无法保存 — 请在主菜单删除不用的世界', 6000); }
+    }
   }
   applySave(d) {
     this.pendingMods = d.worlds || {}; this.pendingSizes = d.sizes || Object.fromEntries(Object.keys(this.pendingMods).map((id) => [id, id === 'earth' ? 160 : 128]));   // 旧存档 (没记录尺寸): 当年地球 160、其他 128
@@ -1118,6 +1168,12 @@ class Game {
     for (const [k, v] of d.furnaces || []) { const f = new Furnace(); Object.assign(f, v); this.furnaces.set(k, f); }
     this.loadPlanet(d.planet || 'earth');
     if (d.pos) { this.player.pos.set(...d.pos); this.player.yaw = d.yaw || 0; this.player.pitch = d.pitch || 0; }
+    if (d.inFlight && d.checkpoint && d.checkpoint.rel) {      // 飞到一半退出: 回到发射台,火箭放回原处
+      const cp = d.checkpoint, pd = this.world.pad;
+      const k = cp.rel.find((r) => BLOCKS[r.id].key === 'cockpit');
+      if (!k || this.world.get(pd.x + k.dx, pd.y + k.dy, pd.z + k.dz) !== k.id) this.placeRocket(this.world, cp.rel);
+      this.rocketFuel = cp.fuel; this.player.pos.set(pd.x + 0.5 - 4, pd.y + 1.01, pd.z + 0.5); this.player.vel.set(0, 0, 0);
+    }
     this.health = Math.max(4, d.health || 20); this.grace = 3; this.armor[0] = d.armor || null;
     this.renderHotbar();
   }
@@ -1220,23 +1276,9 @@ class Game {
       if (this._stepD > (run ? 3.0 : 2.15)) { this._stepD = 0; sfx.step(mat, run); }
     }
     if (wasGround && !p.onGround && p.vel.y > 1) sfx.jump();
-    if (!wasGround && p.onGround && p.landSpeed && -p.landSpeed > 5) { sfx.land(-p.landSpeed, mat); this._dip = Math.min(0.25, -p.landSpeed * 0.012); }
+    if (!wasGround && p.onGround && p.landSpeed && -p.landSpeed > 5) sfx.land(-p.landSpeed, mat);
     if (!wasWater && p.inWater) sfx.splash(Math.min(1.5, 0.5 + Math.abs(p.vel.y) * 0.08));
     if (!!p.headInWater !== !!this._under) { this._under = !!p.headInWater; sfx.setUnderwater(this._under); }
-  }
-  // 镜头: 疾跑时视野拉宽、走路轻微起伏、落地下沉
-  cameraFeel(dt) {
-    const p = this.player, cam = this.camera;
-    const sp = Math.hypot(p.vel.x, p.vel.z), run = !!(p.keys.ControlLeft || p.keys.ControlRight) && sp > 4;
-    const fov = 75 + (run ? 7 : 0) + (p.fly ? 3 : 0);
-    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
-    if (this.third === 0) {
-      this._bob = (this._bob || 0) + (p.onGround ? sp : 0) * dt * 1.5;
-      const k = p.onGround ? Math.min(1, sp / 5) : 0;
-      this._dip = (this._dip || 0) * Math.max(0, 1 - dt * 7);
-      cam.position.y += Math.sin(this._bob * 6.2) * 0.028 * k - (this._dip || 0);
-      cam.position.x += Math.cos(this._bob * 3.1) * 0.012 * k * Math.cos(p.yaw);
-    }
   }
   // 主菜单: 镜头绕着发射台上的火箭缓缓转圈
   menuFrame(dt) {
@@ -1281,6 +1323,7 @@ class Game {
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
     this.tickAssembly(dt);
+    this.autosave(dt);
     if (this.net) this.net.update(dt);
     if (this.touchCtl) this.touchCtl.update();
     if (['space', 'ascent', 'descent', 'demowait'].includes(this.mode) && this.hand) this.hand.root.visible = false;
@@ -1337,12 +1380,11 @@ class Game {
     if (this._vT > 0.15) { this._vT = 0; this.renderVitals(); this.renderGuide(); this._qT = (this._qT || 0) + 1; if (this._qT % 3 === 0) this.renderQuests(); }
     for (const f of this.furnaces.values()) f.tick(dt);
     this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
-    this._saveT += dt; if (this._saveT > 30) { this._saveT = 0; this.save(); }
+
     sfx.rocket(0);
     this._mapT += dt; if (this._mapT > 0.1 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
-    if (this.mode === 'play') this.cameraFeel(dt);
     { const hs = this.inv.slots[this.selected]; this.hand.update(dt, hs ? hs.item : null, this.third === 0 && ['play', 'pause', 'ui'].includes(this.mode) && !this.cockpitOn, Math.hypot(this.player.vel.x, this.player.vel.z) > 1 && this.player.onGround); }
     this.model.root.visible = this.third > 0;
     if (this.third > 0) {

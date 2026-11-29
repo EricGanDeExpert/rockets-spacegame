@@ -35,7 +35,7 @@ export class World {
     const cx = x >> 4, cz = z >> 4;
     this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
     this.topS[x * this.sizeZ + z] = -2; this.topL[x * this.sizeZ + z] = -2;
-    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); if (this.onEdit) this.onEdit(x, y, z, id); }
+    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); this.edits = (this.edits || 0) + 1; if (this.onEdit) this.onEdit(x, y, z, id); }
     if (this.onDirty) {
       this.onDirty(cx, cz);
       if ((x & 15) === 0) this.onDirty(cx - 1, cz);

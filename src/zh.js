@@ -2,7 +2,7 @@
 export const T = {
   title: '火箭太空探险',
   subtitle: '从地球出发,探索太阳系',
-  start: '新游戏',
+  start: '开始游戏',
   cont: '继续游戏',
   quick: '⚡ 直接试飞火箭',
   demo: '🎬 观看火箭飞行演示 (自动)',
