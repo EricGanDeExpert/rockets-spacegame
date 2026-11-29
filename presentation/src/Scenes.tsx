@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig, Easing } from 'remotion';
 import { C, Card, Counter, FONT, Fade, Footage, H1, Lower, P, Rocket, Stars, Still, Tag, useIn } from './ui';
 
-const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', ...style }}>{children}</AbsoluteFill>;
+const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => <AbsoluteFill style={{ alignItems: 'flex-start', justifyContent: 'center', paddingTop: 34, ...style }}>{children}</AbsoluteFill>;
 const Bg: React.FC<{ children: React.ReactNode; dur: number; speed?: number }> = ({ children, dur, speed }) => <Fade dur={dur}><Stars speed={speed} />{children}</Fade>;
 // 按时间切换的字幕条
 const Lowers: React.FC<{ items: { at: number; title: string; sub?: string; step?: string }[] }> = ({ items }) => {
@@ -62,7 +62,7 @@ export const Menu: React.FC<{ dur: number }> = ({ dur }) => {
 // ===== 4 地球探索 =====
 export const Explore: React.FC<{ dur: number }> = ({ dur }) => (
   <Bg dur={dur}>
-    <Center><Footage name="earth" from={0} to={339} w={1700} h={956} /></Center>
+    <Center><Footage name="earth" from={0} to={339} w={1500} h={844} /></Center>
     <Lowers items={[
       { at: 0, step: 'STEP 1', title: 'Walk & look around', sub: 'Smooth voxel terrain, sand patches, trees, clouds, ambient occlusion' },
       { at: 5.2, step: 'STEP 2', title: 'Mine by holding the button', sub: 'Break particles + a hit-box outline on whatever you aim at' },
@@ -78,9 +78,9 @@ export const Craft: React.FC<{ dur: number }> = ({ dur }) => {
   return (
     <Bg dur={dur}>
       <Center>
-        <Sequence from={0} durationInFrames={a}><Still src="inventory" w={1600} h={900} /></Sequence>
-        <Sequence from={a} durationInFrames={a}><Still src="table" w={1600} h={900} /></Sequence>
-        <Sequence from={2 * a}><Still src="manual" w={1600} h={900} /></Sequence>
+        <Sequence from={0} durationInFrames={a}><Still src="inventory" w={1500} h={844} /></Sequence>
+        <Sequence from={a} durationInFrames={a}><Still src="table" w={1500} h={844} /></Sequence>
+        <Sequence from={2 * a}><Still src="manual" w={1500} h={844} /></Sequence>
       </Center>
       <Sequence from={0} durationInFrames={a}><Lower title="Inventory + recipe book" sub="Shows what you are missing for every recipe · drag to split stacks" /></Sequence>
       <Sequence from={a} durationInFrames={a}><Lower title="Crafting table & furnace" sub="3×3 crafting, smelting, portable table + furnace you can carry" /></Sequence>
@@ -95,9 +95,9 @@ export const Assemble: React.FC<{ dur: number }> = ({ dur }) => {
   return (
     <Bg dur={dur}>
       <Center>
-        <Sequence from={0} durationInFrames={q}><Still src="quests" w={1600} h={900} /></Sequence>
-        <Sequence from={q} durationInFrames={a}><Still src="assembly" w={1600} h={900} /></Sequence>
-        <Sequence from={q + a}><Footage name="earth" from={340} to={539} w={1600} h={900} rate={0.8} /></Sequence>
+        <Sequence from={0} durationInFrames={q}><Still src="quests" w={1500} h={844} /></Sequence>
+        <Sequence from={q} durationInFrames={a}><Still src="assembly" w={1500} h={844} /></Sequence>
+        <Sequence from={q + a}><Footage name="assemble" from={0} to={199} w={1500} h={844} rate={0.8} /></Sequence>
       </Center>
       <Sequence from={0} durationInFrames={q}><Lower step="QUESTS" title="A guided path" sub="Next 4 tasks always on screen" /></Sequence>
       <Sequence from={q} durationInFrames={a}><Lower step="NEW" title="Collect materials → rocket builds itself" sub="A to-do list tells you exactly what to mine and smelt" /></Sequence>
@@ -112,9 +112,9 @@ export const Launch: React.FC<{ dur: number }> = ({ dur }) => {
   return (
     <Bg dur={dur}>
       <Center>
-        <Sequence from={0} durationInFrames={a}><Still src="launch" w={1600} h={900} /></Sequence>
-        <Sequence from={a} durationInFrames={Math.round(dur * 0.2)}><Footage name="demo" from={0} to={119} w={1700} h={956} /></Sequence>
-        <Sequence from={a + Math.round(dur * 0.2)}><Footage name="demo" from={120} to={299} w={1700} h={956} /></Sequence>
+        <Sequence from={0} durationInFrames={a}><Still src="launch" w={1500} h={844} /></Sequence>
+        <Sequence from={a} durationInFrames={Math.round(dur * 0.2)}><Footage name="demo" from={0} to={119} w={1500} h={844} /></Sequence>
+        <Sequence from={a + Math.round(dur * 0.2)}><Footage name="demo" from={120} to={299} w={1500} h={844} /></Sequence>
       </Center>
       <Sequence from={0} durationInFrames={a}><Lower title="Launch console" sub="Pre-flight checks: engines, thrust vs. gravity, fuel, suit & oxygen" /></Sequence>
       <Sequence from={a}><Lower step="FIRST-PERSON" title="Countdown, ignition, ascent" sub="Cockpit windows, smoke, sky fading to black" /></Sequence>
@@ -125,7 +125,7 @@ export const Launch: React.FC<{ dur: number }> = ({ dur }) => {
 // ===== 8 太空 =====
 export const Space: React.FC<{ dur: number }> = ({ dur }) => (
   <Bg dur={dur}>
-    <Center><Footage name="demo" from={300} to={449} w={1700} h={956} rate={0.5} /></Center>
+    <Center><Footage name="demo" from={300} to={449} w={1500} h={844} rate={0.5} /></Center>
     <Tag x={1180} y={130} delay={20}>Solar-system map</Tag>
     <Tag x={150} y={170} delay={60} color={C.accent}>Autopilot avoids the Sun</Tag>
     <Tag x={640} y={690} delay={100} color={C.ok}>Time-warp the long legs</Tag>
@@ -139,8 +139,8 @@ export const Land: React.FC<{ dur: number }> = ({ dur }) => {
   return (
     <Bg dur={dur}>
       <Center>
-        <Sequence from={0} durationInFrames={a}><Footage name="demo" from={450} to={659} w={1700} h={956} rate={0.8} /></Sequence>
-        <Sequence from={a}><Footage name="demo" from={660} to={733} w={1700} h={956} rate={0.8} /></Sequence>
+        <Sequence from={0} durationInFrames={a}><Footage name="demo" from={450} to={659} w={1500} h={844} rate={0.8} /></Sequence>
+        <Sequence from={a}><Footage name="demo" from={660} to={733} w={1500} h={844} rate={0.8} /></Sequence>
       </Center>
       <Sequence from={0} durationInFrames={a}><Lower step="LANDING" title="Powered descent onto the Moon" sub="Landing sets a checkpoint — die in the Sun's heat and you respawn here" /></Sequence>
       <Sequence from={a}><Lower title="Touchdown!" sub="Your rocket becomes a base you can leave and return to" /></Sequence>
@@ -180,15 +180,15 @@ export const Route: React.FC<{ dur: number }> = ({ dur }) => {
 const PL = [
   { n: 'Moon', t: 'No air. Ice hides 3–4 blocks down.', s: 0, c: '#cfd3dc' }, { n: 'Mars', t: 'Red sand everywhere. Hostile critters at night.', s: 84, c: '#e0674a' },
   { n: 'Venus', t: 'Scorching heat and lava lakes — bring a heat suit.', s: 168, c: '#e8c36a' }, { n: 'Jupiter', t: '2× gravity. Climb a 32-block tower.', s: 252, c: '#d9a066' },
-  { n: 'Saturn', t: 'Golden sand, a giant ice mound and ring crystals.', s: 336, c: '#e9d48a' }, { n: 'Uranus', t: 'A frozen world — wear a cold suit.', s: 420, c: '#8fe3ea' },
-  { n: 'Neptune', t: 'Deep freezing sea. Build bridges to islands.', s: 504, c: '#6a8cff' },
+  { n: 'Saturn', d: 'planets2', t: 'Golden sand, a giant ice mound and ring crystals.', s: 0, c: '#e9d48a' }, { n: 'Uranus', d: 'planets2', t: 'A frozen world — wear a cold suit.', s: 84, c: '#8fe3ea' },
+  { n: 'Neptune', d: 'planets2', t: 'Deep freezing sea. Build bridges to islands.', s: 168, c: '#6a8cff' },
 ];
 export const Planets: React.FC<{ dur: number }> = ({ dur }) => {
   const f = useCurrentFrame(), per = dur / PL.length, i = Math.min(PL.length - 1, Math.floor(f / per)), p = PL[i];
   return (
     <Bg dur={dur}>
       <Center>
-        {PL.map((q, k) => <Sequence key={q.n} from={Math.round(k * per)} durationInFrames={Math.round(per) + 1}><Footage name="planets" from={q.s} to={q.s + 83} w={1700} h={956} rate={83 / per} /></Sequence>)}
+        {PL.map((q, k) => <Sequence key={q.n} from={Math.round(k * per)} durationInFrames={Math.round(per) + 1}><Footage name={(q as any).d || 'planets'} from={q.s} to={q.s + 83} w={1500} h={844} rate={83 / per} /></Sequence>)}
       </Center>
       <Sequence from={Math.round(i * per)} name={p.n}><Lower title={p.n} sub={p.t} step={`WORLD ${i + 2} / 8`} delay={3} /></Sequence>
       <div style={{ position: 'absolute', right: 90, top: 70, display: 'flex', gap: 14 }}>{PL.map((q, k) => <div key={q.n} style={{ width: 28, height: 28, borderRadius: '50%', background: q.c, opacity: k === i ? 1 : 0.3, border: k === i ? '3px solid #fff' : 'none' }} />)}</div>
@@ -199,7 +199,7 @@ export const Planets: React.FC<{ dur: number }> = ({ dur }) => {
 // ===== 12 战斗 =====
 export const Combat: React.FC<{ dur: number }> = ({ dur }) => (
   <Bg dur={dur}>
-    <Center><Footage name="planets" from={588} to={707} w={1700} h={956} rate={0.6} /></Center>
+    <Center><Footage name="planets2" from={252} to={371} w={1500} h={844} rate={0.6} /></Center>
     <Tag x={150} y={150} delay={20} color={C.red}>Swords & armor</Tag>
     <Tag x={150} y={240} delay={50}>Planet-specific mobs</Tag>
     <Tag x={150} y={330} delay={80} color={C.ok}>Hearts · oxygen · armor</Tag>
@@ -223,7 +223,7 @@ export const Multi: React.FC<{ dur: number }> = ({ dur }) => {
         <P size={30} delay={60} style={{ position: 'absolute', left: 120, bottom: 70, maxWidth: 1500 }}>Co-op or PVP · shared building · live chat · shared team progress · different players can be on different planets</P>
       </Sequence>
       <Sequence from={half}>
-        <Center><Footage name="multi" from={0} to={m_multi} w={1700} h={956} rate={0.8} /></Center>
+        <Center><Footage name="multi" from={0} to={m_multi} w={1500} h={844} rate={0.8} /></Center>
         <Lower step="LIVE" title="Two real browsers, one world" sub="Avatars, name tags, chat and block edits sync instantly" />
       </Sequence>
     </Bg>

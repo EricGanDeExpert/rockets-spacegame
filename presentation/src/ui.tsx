@@ -75,12 +75,11 @@ export const Still: React.FC<{ src: string; w?: number; h?: number; zoom?: numbe
 export const Lower: React.FC<{ title: string; sub?: string; delay?: number; step?: string }> = ({ title, sub, delay = 6, step }) => {
   const s = useIn(delay, 16);
   return (
-    <div style={{ position: 'absolute', left: 90, bottom: 70, fontFamily: FONT, opacity: s, transform: `translateX(${(1 - s) * -80}px)`, display: 'flex', alignItems: 'stretch', gap: 22 }}>
+    <div style={{ position: 'absolute', left: 150, bottom: 30, fontFamily: FONT, opacity: s, transform: `translateX(${(1 - s) * -80}px)`, display: 'flex', alignItems: 'stretch', gap: 22 }}>
       <div style={{ width: 8, borderRadius: 4, background: C.accent }} />
-      <div style={{ background: '#050914d9', padding: '16px 30px', borderRadius: 14, backdropFilter: 'blur(6px)' }}>
-        {step && <div style={{ fontSize: 22, color: C.accent, fontWeight: 700, letterSpacing: 3 }}>{step}</div>}
-        <div style={{ fontSize: 46, fontWeight: 800, color: '#fff' }}>{title}</div>
-        {sub && <div style={{ fontSize: 28, color: C.dim, marginTop: 4 }}>{sub}</div>}
+      <div style={{ background: '#050914d9', padding: '10px 28px', borderRadius: 14, backdropFilter: 'blur(6px)' }}>
+        <div style={{ fontSize: 42, fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: 18 }}>{step && <span style={{ fontSize: 20, color: '#1a1000', background: C.accent, padding: '4px 14px', borderRadius: 8, letterSpacing: 2 }}>{step}</span>}{title}</div>
+        {sub && <div style={{ fontSize: 26, color: C.dim, marginTop: 2 }}>{sub}</div>}
       </div>
     </div>
   );
