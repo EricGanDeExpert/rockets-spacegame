@@ -5,14 +5,18 @@ let muted = false, musicOn = true, sfxVol = 1, started = false;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
+// 无缝循环的噪声: 多生成一小段,把结尾淡入到开头,这样循环播放时接缝处不会有"啪、啪"的咔嗒声
 function makeNoise(pink) {
-  const len = ctx.sampleRate * 3, b = ctx.createBuffer(2, len, ctx.sampleRate);
+  const len = ctx.sampleRate * 4, X = Math.floor(ctx.sampleRate * 0.5), b = ctx.createBuffer(2, len, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
-    const d = b.getChannelData(c); let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
+    const raw = new Float32Array(len + X); let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < len + X; i++) {
       const w = Math.random() * 2 - 1;
-      if (!pink) d[i] = w; else { b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.3; }
+      if (!pink) raw[i] = w; else { b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; raw[i] = (b0 + b1 + b2 + w * 0.1848) * 0.3; }
     }
+    const d = b.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = raw[i];
+    for (let j = 0; j < X; j++) { const t = j / X; d[j] = raw[j] * Math.sin(t * Math.PI / 2) + raw[len + j] * Math.cos(t * Math.PI / 2); }
   }
   return b;
 }

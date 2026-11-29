@@ -265,6 +265,8 @@ export class Effects {
 export class Hand {
   constructor(game) {
     this.game = game; this.root = new THREE.Group(); this.key = null; this.swing = 0; this.t = 0; this.obj = null;
+    this.arm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.1), new THREE.MeshBasicMaterial({ color: 0xe0ac84, depthTest: false, depthWrite: false }));
+    this.arm.renderOrder = 998; this.root.add(this.arm); this.base = [0.5, -0.4, -0.75];
     game.camera.add(this.root); this.root.visible = false;
   }
   build(key) {
@@ -284,16 +286,23 @@ export class Hand {
     }
     this.root.add(this.obj);
   }
-  hit() { this.swing = 1; }
+  hit() { this.swing = 1; this.swingKind = 0; if (this.game.model) this.game.model.swing = 1; }
+  place() { this.swing = 1; this.swingKind = 1; if (this.game.model) this.game.model.swing = 1; }
   update(dt, key, show, moving) {
     this.root.visible = show;
     if (!show) return;
     if (key !== this.key) this.build(key);
-    if (!this.obj) return;
+    { const sk = this.game.skinOpts && this.game.skinOpts.skin; if (sk && sk !== this._sk) { this._sk = sk; this.arm.material.color.set(sk); } }
+    if (!this.obj) { this.t += dt * (moving ? 9 : 2); this.swing = Math.max(0, this.swing - dt * 3.2); const sw0 = Math.sin(this.swing * Math.PI); this.arm.position.set(this.base[0] - 0.05 - sw0 * 0.2, this.base[1] - 0.05 + Math.sin(this.t) * 0.012 - sw0 * 0.1, this.base[2] + 0.1 - sw0 * 0.25); this.arm.rotation.set(0.15 - sw0 * 0.8, 0.05, 0); return; }
     this.t += dt * (moving ? 9 : 2); this.swing = Math.max(0, this.swing - dt * 3.2);
     const bob = moving ? 0.012 : 0.004, sw = Math.sin(this.swing * Math.PI);
     this.obj.position.set(this.base[0] - sw * 0.18, this.base[1] + Math.sin(this.t) * bob - sw * 0.12, this.base[2] - sw * 0.15);
-    this.obj.rotation.x = (this.key && ITEMS[this.key] && ITEMS[this.key].block !== undefined ? 0.25 : 0.1) - sw * 0.9;
+    this.obj.rotation.x = (this.key && ITEMS[this.key] && ITEMS[this.key].block !== undefined ? 0.25 : 0.1) - sw * (this.swingKind === 1 ? 0.45 : 0.9);
+    if (this.swingKind === 1) { this.obj.position.z -= sw * 0.1; this.obj.position.y += sw * 0.04; }                    // 放方块: 向前一送
+    // 手臂跟着手里的东西动 (挥动 / 走路摆动 / 站着轻微呼吸)
+    const idle = Math.sin(this.t * 0.7) * 0.01;
+    this.arm.position.set(this.obj.position.x + 0.12, this.obj.position.y - 0.34 + idle, this.obj.position.z + 0.38);
+    this.arm.rotation.set(0.35 - sw * 0.5, -0.12, 0.1);
   }
 }
 

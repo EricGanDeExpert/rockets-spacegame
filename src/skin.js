@@ -140,7 +140,8 @@ export class PlayerModel {
   animate(dt, speed, pitch = 0) {
     this.phase += dt * speed * 2.2;
     const a = Math.sin(this.phase) * Math.min(1, speed / 4) * 0.9;
-    this.armR.rotation.x = a; this.armL.rotation.x = -a;
+    this.swing = Math.max(0, (this.swing || 0) - dt * 3);
+    this.armR.rotation.x = this.swing > 0 ? -Math.sin(this.swing * Math.PI) * 1.7 : a; this.armL.rotation.x = -a;
     this.legR.rotation.x = -a; this.legL.rotation.x = a;
     this.head.rotation.x = -pitch * 0.6;
   }

@@ -712,7 +712,7 @@ class Game {
           if (target.key === 'nep_sea') this.stats.placedSea = (this.stats.placedSea || 0) + 1;
           this.stats.placedBlocks = (this.stats.placedBlocks || 0) + 1;
           this.world.set(x, y, z, ITEMS[slot.item].block);
-          this.inv.takeFrom(this.selected, 1); sfx.place(blockSound(BLOCKS[ITEMS[slot.item].block].key));
+          this.hand.place(); this.inv.takeFrom(this.selected, 1); sfx.place(blockSound(BLOCKS[ITEMS[slot.item].block].key));
         }
       }
     }
@@ -732,7 +732,7 @@ class Game {
     const { stats: s } = this.scan, need = ascentCost(this.planet), box = $('launch');
     const gm = Math.max(1, this.planet.gravity), thrustOK = s.engines * THRUST_PER_ENGINE >= s.mass * gm;
     const chk = [
-      [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [`推力足够 (${this.planet.name}重力 ×${gm},每台引擎能推 ${(THRUST_PER_ENGINE / gm).toFixed(1)} 块)`, thrustOK],
+      [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [`推力足够 (${this.planet.name}重力 ×${gm}: 这个火箭至少要 ${Math.ceil(s.mass * gm / THRUST_PER_ENGINE)} 台引擎,现在有 ${s.engines} 台${thrustOK ? '' : ' — 在引擎层多加几台引擎'})`, thrustOK],
       [R.chk.tank, s.tanks >= 1], [R.chk.oxy, s.oxy >= 1], [`${R.chk.fuel} (${need})`, this.rocketFuel >= need],
     ];
     // 你自己的装备: 去没有空气的星球必须穿宇航服,不然马上窒息
@@ -825,6 +825,12 @@ class Game {
     if (!this.isUnlocked(b.planet)) { this.toast(`🔒 ${b.name}还没解锁 — 需要先完成: ${this.lockReason(b.planet)}`, 4000); return; }
     const planet = PLANETS[b.planet], cost = landingCost(planet);
     if (sh.fuel < cost) { this.toast(`${S.noFuelLand} (${cost})`); return; }
+    // 重力大的星球: 引擎不够的话降落后就飞不起来了,先警告 (再按一次 L 才降落)
+    { const gm = Math.max(1, planet.gravity), r = this.rocket && this.rocket.stats, need = r ? Math.ceil(r.mass * gm / THRUST_PER_ENGINE) : 0;
+      if (r && r.engines < need && this._landWarn !== b.planet) {
+        this._landWarn = b.planet; setTimeout(() => { this._landWarn = null; }, 8000);
+        this.toast(`⚠ ${planet.name}重力是地球的 ${gm} 倍:你的火箭有 ${r.engines} 台引擎,至少要 ${need} 台才飞得起来。降落后会被困住! 想继续降落就再按一次 L`, 9000); return;
+      } }
     this.fadeIn(1000); sfx.whoosh();
     sh.fuel -= cost; this.rocket.fuel = sh.fuel;
     this.rocket.oxyLeft = sh.oxy;
@@ -1081,7 +1087,7 @@ class Game {
   setupQuick() {
     const w = this.world, pd = w.pad;
     const put = (dx, dy, dz, key) => w.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]);
-    for (const dx of [-1, 0, 1]) put(dx, 1, 0, 'engine');
+    for (const dx of [-1, 0, 1]) { put(dx, 1, 0, 'engine'); put(dx, 1, 1, 'engine'); }
     put(0, 2, 0, 'fuel_tank'); put(0, 3, 0, 'fuel_tank'); put(0, 4, 0, 'oxy_tank'); put(0, 5, 0, 'oxy_tank');
     put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
     put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');

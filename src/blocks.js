@@ -231,6 +231,7 @@ Object.assign(PAINT, {
 });
 
 let atlas = null;
+export function atlasGrid() { return [COLS, ROWS]; }
 export function getAtlas() {
   if (atlas) return atlas;
   const canvas = document.createElement('canvas');

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { B, BLOCKS, tileUV, getAtlas } from './blocks.js';
+import { B, BLOCKS, tileUV, getAtlas, atlasGrid } from './blocks.js';
 import { fbm, noise2, mulberry32 } from './noise.js';
 
 export const CS = 16;   // 区块宽度
@@ -547,21 +547,29 @@ export class WorldRenderer {
     this.matLiquid = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true, transparent: true, opacity: 0.8, depthWrite: false });
     this.matLava = new THREE.MeshBasicMaterial({ map: atlas.tex, vertexColors: true });
     this.uTime = { value: 0 };
-    const anim = (mat, wave, shimmer) => {
+    const [GC, GR] = atlasGrid();
+    // 水 / 岩浆: 水面起伏 + 贴图波纹 + 沿世界坐标流动的亮带 (相邻方块的水纹是连在一起流动的)
+    const anim = (mat, wave, shimmer, flow) => {
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uTime = this.uTime;
-        sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
+        sh.vertexShader = 'uniform float uTime;\nvarying vec3 vWp;\n' + sh.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = vec3(position);
+          vWp = position;
           float topS = step(0.8, fract(position.y)) * step(fract(position.y), 0.95);
-          transformed.y += topS * (sin(position.x * 1.9 + uTime * 1.6) + cos(position.z * 1.6 + uTime * 1.2)) * ${wave};`);
-        sh.fragmentShader = 'uniform float uTime;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
-          vec2 wuv = vMapUv + vec2(sin(vMapUv.y * 380.0 + uTime * 1.3), cos(vMapUv.x * 340.0 + uTime * 1.1)) * 0.0011;
-          vec4 sampledDiffuseColor = texture2D(map, wuv);
-          float tw = 0.5 + 0.5 * sin(vMapUv.x * 900.0 + vMapUv.y * 700.0 + uTime * 2.4);
-          sampledDiffuseColor.rgb *= 1.0 + tw * ${shimmer};
+          transformed.y += topS * (sin(position.x * 1.7 + uTime * 1.8) * 0.6 + cos(position.z * 1.4 + uTime * 1.4) * 0.5 + sin((position.x + position.z) * 0.9 + uTime * 2.3) * 0.4) * ${wave};`);
+        sh.fragmentShader = 'uniform float uTime;\nvarying vec3 vWp;\n' + sh.fragmentShader.replace('#include <map_fragment>', `
+          vec2 g = vec2(${GC}.0, ${GR}.0);
+          vec2 cell = floor(vMapUv * g);
+          vec2 loc = fract(vMapUv * g);
+          vec2 d = vec2(sin(vWp.z * 3.1 + uTime * ${flow}) + sin(loc.y * 9.0 + uTime * 2.1), cos(vWp.x * 2.7 - uTime * ${flow}) + cos(loc.x * 9.0 - uTime * 1.7)) * 0.045;
+          loc = clamp(loc + d, 0.02, 0.98);
+          vec4 sampledDiffuseColor = texture2D(map, (cell + loc) / g);
+          float band = sin(vWp.x * 1.3 + vWp.z * 0.9 - uTime * ${flow} * 1.6) * 0.5 + 0.5;
+          float tw = 0.5 + 0.5 * sin(vWp.x * 5.0 + vWp.z * 4.0 + uTime * 2.4);
+          sampledDiffuseColor.rgb *= 1.0 + (band * 0.7 + tw * 0.3) * ${shimmer};
           diffuseColor *= sampledDiffuseColor;`);
       };
     };
-    anim(this.matLiquid, '0.028', '0.18'); anim(this.matLava, '0.02', '0.3');
+    anim(this.matLiquid, '0.07', '0.28', '1.6'); anim(this.matLava, '0.045', '0.4', '0.7');
     this.meshes = new Map();
     this.dirty = new Set();
     this.group = new THREE.Group();
