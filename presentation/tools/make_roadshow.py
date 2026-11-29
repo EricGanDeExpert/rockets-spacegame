@@ -33,6 +33,14 @@ def slide(title, sub=None, tag=None):
 def card(s, x, y, w, h, i=0):
     r = s.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h)); r.adjustments[0] = 0.07
     r.fill.solid(); r.fill.fore_color.rgb = CARDS[i % 3]; r.line.fill.background(); return r
+_cache = {}
+def S2(n):
+    src = os.path.join(SP, 'stills2', n + '.png'); dst = os.path.join(SP, 'stills2_jpg', n + '.jpg')
+    if not os.path.exists(dst):
+        os.makedirs(os.path.dirname(dst), exist_ok=True); im = Image.open(src).convert('RGB')
+        if im.width > 1500: im = im.resize((1500, int(im.height * 1500 / im.width)))
+        im.save(dst, quality=88)
+    return dst
 def pic(s, path, x, y, w=None, h=None):
     if not os.path.exists(path): return
     p = s.shapes.add_picture(path, Inches(x), Inches(y), Inches(w) if w else None, Inches(h) if h else None); p.line.color.rgb = RGBColor(0xFF, 0xFF, 0xFF); p.line.width = Pt(3)
@@ -43,7 +51,7 @@ def points(s, x, y, w, items, size=24, gap=0.95):
 
 # 1 封面
 s = slide('火箭太空探险', '在浏览器里亲手造火箭,飞遍整个太阳系 —— 电脑、手机都能玩', '路演 PPT')
-pic(s, F('frames', 'demo', 'f00180.jpg'), 6.6, 2.5, w=6.2); pic(s, F('frames', 'planets', 'f00100.jpg'), 0.6, 2.9, w=5.6)
+pic(s, S2('cockpit_countdown'), 6.6, 2.5, w=6.2); pic(s, S2('space_cruise'), 0.6, 2.9, w=5.6)
 text(s, 0.6, 6.5, 8, 0.5, '作品名称:火箭太空探险', 20, BLUE, True)
 # 2 团队介绍
 s = slide('团队介绍', '谁讲解、谁演示,一人一项', '路演 PPT')
@@ -54,26 +62,26 @@ text(s, 0.6, 6.3, 12, 0.5, '项目介绍:由 AI 读取项目后整理', 16, DIM)
 # 3 为什么做 / 给谁用
 s = slide('为什么做 · 给谁用', None, '路演 PPT')
 points(s, 0.6, 2.0, 6.4, ['想让人像玩《我的世界》一样,亲手体验“造火箭、飞出去”', '给爱玩游戏的同学,和对太空好奇的朋友们', '打开网页就能玩,不用装软件,手机也行'], 21)
-pic(s, F('frames', 'earth', 'f00030.jpg'), 7.6, 1.9, w=5.2); pic(s, F('frames', 'mobile', 'f00050.jpg'), 7.6, 4.35, w=5.2)
+pic(s, S2('earth_walk'), 7.6, 1.9, w=5.2); pic(s, S2('mobile'), 7.6, 4.35, w=5.2)
 # 4 功能一
 s = slide('主要功能 ①  挖矿 · 合成 · 造火箭', None, '路演 PPT')
 points(s, 0.6, 2.0, 5.2, ['挖矿、做工具、烧金属', '材料收集齐,火箭自己造好', '配方书告诉你还缺什么'], 22)
-pic(s, F('stills', 'inventory.png'), 6.1, 1.9, w=6.7); pic(s, F('stills', 'assembly.png'), 6.1, 4.6, w=3.2); pic(s, F('stills', 'launch.png'), 9.6, 4.6, w=3.2)
+pic(s, S2('inventory'), 6.1, 1.9, w=6.7); pic(s, S2('assembly'), 6.1, 4.6, w=3.2); pic(s, S2('rocket_ready'), 9.6, 4.6, w=3.2)
 # 5 功能二
 s = slide('主要功能 ②  飞向太阳系', None, '路演 PPT')
 points(s, 0.6, 2.0, 5.2, ['8 个星球,各有各的样子和危险', '看着地图,2–3 分钟飞到下一颗', '拿到 ★ 关键物品,才能去下一颗'], 22)
-pic(s, F('frames', 'demo', 'f00180.jpg'), 6.1, 1.9, w=3.25); pic(s, F('frames', 'demo', 'f00380.jpg'), 9.55, 1.9, w=3.25)
-pic(s, F('frames', 'planets', 'f00170.jpg'), 6.1, 4.3, w=3.25); pic(s, F('frames', 'planets2', 'f00170.jpg'), 9.55, 4.3, w=3.25)
+pic(s, S2('space_cruise'), 6.1, 1.9, w=3.25); pic(s, S2('landed_moon'), 9.55, 1.9, w=3.25)
+pic(s, S2('planet_mars'), 6.1, 4.3, w=3.25); pic(s, S2('planet_jupiter'), 9.55, 4.3, w=3.25)
 # 6 功能三
 s = slide('主要功能 ③  和朋友一起玩', None, '路演 PPT')
 points(s, 0.6, 2.0, 5.2, ['输入同一个房间号,进同一个世界', '任务进度全队共享,还能互相丢东西', '手机也能玩,有摇杆和按钮'], 22)
-pic(s, F('frames', 'multi', 'f00100.jpg'), 6.1, 1.9, w=6.7); pic(s, F('frames', 'mobile', 'f00050.jpg'), 6.1, 4.65, w=4.6)
+pic(s, S2('multi'), 6.1, 1.9, w=6.7); pic(s, S2('mobile'), 6.1, 4.65, w=4.0)
 # 7 作品展示
 s = slide('作品展示', '现场点“自动演示”,火箭会自己起飞、飞到别的星球', '路演 PPT')
-shots = [F('stills', 'menu.png'), F('frames', 'earth', 'f00030.jpg'), F('stills', 'quests.png'), F('frames', 'demo', 'f00050.jpg'), F('frames', 'planets', 'f00260.jpg'), F('frames', 'planets2', 'f00060.jpg')]
+shots = [S2('menu'), S2('earth_water'), S2('cockpit_sky'), S2('space_leave'), S2('planet_venus'), S2('planet_uranus')]
 for i, p_ in enumerate(shots): pic(s, p_, 0.6 + (i % 3) * 4.15, 2.3 + (i // 3) * 2.3, w=3.85)
 # 8 后续改进
 s = slide('后续改进', None, '路演 PPT')
 points(s, 0.6, 2.2, 7.2, ['每颗星球加一个“大怪物”和更多星球、空间站', '加入成就和排行榜,比谁飞得快', '增加英文等更多语言,更多人能玩'], 24, 1.2)
-pic(s, F('frames', 'planets', 'f00010.jpg'), 8.2, 2.2, w=4.6); pic(s, F('frames', 'planets2', 'f00320.jpg'), 8.2, 4.5, w=4.6)
+pic(s, S2('planet_saturn'), 8.4, 2.1, w=4.4); pic(s, S2('planet_neptune'), 8.4, 4.45, w=4.4)
 prs.save(OUT); print('saved', OUT, len(prs.slides._sldIdLst), 'slides')
