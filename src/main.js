@@ -78,7 +78,7 @@ class Game {
     this.furnaces = new Map();
     this.ui = new UIManager(this);
     this._uiT = 0; this._hudT = 0; this._mapT = 0;
-    this.worlds = {}; this.pendingMods = {}; this._saveT = 0;
+    this.worlds = {}; this.pendingMods = {}; this.pendingSizes = {}; this._saveT = 0;
     this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0, keys: {} };
     this.unlockAll = new URLSearchParams(location.search).has('creative');
     this.armor = [null]; this.attackCd = 0;
@@ -149,7 +149,7 @@ class Game {
     if (!this.worlds[id]) {
       const w = new World(planet);
       w.generating = true; this.ensurePad(w); w.generating = false;
-      if (this.pendingMods[id]) { w.applyMods(this.pendingMods[id]); delete this.pendingMods[id]; }
+      if (this.pendingMods[id]) { w.applyMods(this.pendingMods[id], this.pendingSizes[id]); delete this.pendingMods[id]; delete this.pendingSizes[id]; }
       this.worlds[id] = w;
     }
     this.world = this.worlds[id];
@@ -1029,18 +1029,19 @@ class Game {
     if (!['play', 'pause', 'ui'].includes(this.mode) || !this.player) return;
     try {
       const worlds = { ...this.pendingMods };
-      for (const [id, w] of Object.entries(this.worlds)) worlds[id] = w.modsToArray();
+      const sizes = { ...this.pendingSizes };
+      for (const [id, w] of Object.entries(this.worlds)) { worlds[id] = w.modsToArray(); sizes[id] = w.sizeX; }
       const f = [...this.furnaces.entries()].map(([k, v]) => [k, { inp: v.inp, fuel: v.fuel, out: v.out, burn: v.burn, burnMax: v.burnMax, prog: v.prog }]);
       const p = this.player;
       localStorage.setItem('rockets_save_v1', JSON.stringify({
         v: 1, planet: this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
         inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: this.rocketFuel, checkpoint: this.checkpoint,
-        pendingTarget: this.pendingTarget, furnaces: f, worlds, health: this.health, armor: this.armor[0],
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0],
       }));
     } catch (e) { /* 存储空间不足时忽略 */ }
   }
   applySave(d) {
-    this.pendingMods = d.worlds || {};
+    this.pendingMods = d.worlds || {}; this.pendingSizes = d.sizes || Object.fromEntries(Object.keys(this.pendingMods).map((id) => [id, id === 'earth' ? 160 : 128]));   // 旧存档 (没记录尺寸): 当年地球 160、其他 128
     this.worlds = {}; // 丢弃已生成的世界,按存档重新生成
     this.inv.load(d.inv || []); this.selected = d.selected || 0;
     this.stats = { ...this.stats, ...(d.stats || {}) };

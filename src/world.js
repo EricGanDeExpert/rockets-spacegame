@@ -43,14 +43,16 @@ export class World {
     return true;
   }
   modsToArray() { const a = []; for (const [k, v] of this.mods) a.push(k, v); return a; }
-  applyMods(arr) {
+  // oldSize: 存档时这个世界的边长 (旧版世界更小; 按旧尺寸解码并平移到新的出生点/发射台)
+  applyMods(arr, oldSize) {
+    const os = oldSize || this.sizeX, shift = Math.floor((this.sizeX - os) / 2);
     this.generating = true;
     for (let i = 0; i < arr.length; i += 2) {
-      const key = arr[i], y = key % H, t = (key - y) / H, z = t % this.sizeZ, x = (t - z) / this.sizeZ;
-      this.set(x, y, z, arr[i + 1]);
+      const key = arr[i], y = key % H, t = (key - y) / H, oz = t % os, ox = (t - oz) / os;
+      const x = ox + shift, z = oz + shift;
+      if (this.set(x, y, z, arr[i + 1])) this.mods.set((x * this.sizeZ + z) * H + y, arr[i + 1]);
     }
     this.generating = false;
-    for (let i = 0; i < arr.length; i += 2) this.mods.set(arr[i], arr[i + 1]);
   }
   surfaceY(x, z) {
     for (let y = H - 1; y >= 0; y--) { const b = BLOCKS[this.get(x, y, z)]; if (b.solid) return y; }
