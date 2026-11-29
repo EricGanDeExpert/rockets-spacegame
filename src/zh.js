@@ -58,8 +58,8 @@ export const R = {
   needFuelItems: '背包里没有火箭燃料 (煤炭放进熔炉可以炼成)',
 };
 export const S = {
-  speed: '速度', fuel: '燃料', oxygen: '氧气', heat: '机体温度', target: '目标', dist: '距离', eta: '预计', none: '未选择',
-  autopilot: '自动航行', manual: '手动', burn: '太阳辐射过强!', land: '按 L 降落', tooFast: '速度太快,先减速 (X 刹车)',
+  speed: '速度', fuel: '燃料', oxygen: '氧气', heat: '舱温', target: '目标', dist: '距离', eta: '预计', none: '未选择',
+  autopilot: '自动航行中', manual: '手动驾驶', burn: '温度过高,请远离太阳', land: '按 L 降落到', tooFast: '速度太快,先减速 (X 刹车)',
   noFuel: '燃料不足', noFuelLand: '燃料不足,无法降落', arrived: '已到达', locked: '尚未开放',
   keys: 'W 加速  S 减速  A/D 转向  X 刹车  T 自动航行  L 降落  Tab 视角  [ ] 时间加速',
   dead: { sun: '火箭被太阳烧毁了…', oxy: '氧气耗尽…', fuel: '燃料耗尽,漂流在太空中…', crash: '着陆失败…', hurt: '你死了…' },

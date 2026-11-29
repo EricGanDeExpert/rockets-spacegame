@@ -230,45 +230,98 @@ Object.assign(PAINT, {
   fin: (c, r) => { PAINT.metal(c, r); c.fillStyle = rgb(200, 60, 40); c.fillRect(0, 0, 16, 3); },
 });
 
+// ---------- 高清图集 ----------
+// 先用 16×16 的"像素配方"画出每块,再放大到 64×64: 像素边缘柔化 + 细颗粒 + 微弱斜边高光,
+// 并在每格四周用环绕像素做出血边,这样开了 mipmap 后远处也不会串色。
+const HD = 64, PAD = 8, CELL = HD + PAD * 2;
+const ATLAS_W = COLS * CELL, ATLAS_H = ROWS * CELL;
+const NO_BEVEL = new Set(['water', 'lava', 'nep_sea', 'glass', 'grass_side', 'leaves', 'pad']);
+const hash2 = (x, y, s) => { let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s, 982451653); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const ss = (a, b, t) => { t = Math.min(1, Math.max(0, (t - a) / (b - a))); return t * t * (3 - 2 * t); };
+function vnoise(x, y, s) { // 平铺的值噪声 (周期 = HD)
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const P = HD; const w = (v) => ((v % P) + P) % P;
+  const a = hash2(w(xi), w(yi), s), b = hash2(w(xi + 1), w(yi), s), c = hash2(w(xi), w(yi + 1), s), d = hash2(w(xi + 1), w(yi + 1), s);
+  const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+function upscaleTile(src16, key, seed) {
+  const sd = src16.getContext('2d').getImageData(0, 0, TS, TS).data;
+  const out = document.createElement('canvas'); out.width = out.height = HD;
+  const ox = out.getContext('2d'), img = ox.createImageData(HD, HD), o = img.data;
+  const k = HD / TS, bevel = !NO_BEVEL.has(key) && !/^(he3|relic|core|hydro|ring_ore|diamond|abyss|beacon)/.test(key) ? 1 : 0.4;
+  const at = (i, j, c) => sd[(((j + TS) % TS) * TS + ((i + TS) % TS)) * 4 + c];
+  for (let Y = 0; Y < HD; Y++) for (let X = 0; X < HD; X++) {
+    const u = (X + 0.5) / k - 0.5, v = (Y + 0.5) / k - 0.5;
+    const i0 = Math.floor(u), j0 = Math.floor(v);
+    const tx = ss(0.2, 0.8, u - i0), ty = ss(0.2, 0.8, v - j0);
+    const px = [0, 0, 0, 0];
+    for (let c = 0; c < 4; c++) {
+      const a = at(i0, j0, c), b = at(i0 + 1, j0, c), cc = at(i0, j0 + 1, c), d = at(i0 + 1, j0 + 1, c);
+      px[c] = (a + (b - a) * tx) * (1 - ty) + (cc + (d - cc) * tx) * ty;
+    }
+    // 细颗粒: 两层噪声
+    const g = (vnoise(X * 0.5, Y * 0.5, seed) - 0.5) * 0.14 + (vnoise(X * 0.16, Y * 0.16, seed + 9) - 0.5) * 0.12 + (hash2(X, Y, seed + 3) - 0.5) * 0.06;
+    // 斜边: 左上亮、右下暗
+    const e = Math.min(X, Y), f = Math.min(HD - 1 - X, HD - 1 - Y);
+    const hl = Math.max(0, 1 - e / 3) * 0.1 * bevel, sh = Math.max(0, 1 - f / 3) * 0.16 * bevel;
+    const m = 1 + g + hl - sh;
+    const n = (Y * HD + X) * 4;
+    o[n] = Math.min(255, px[0] * m); o[n + 1] = Math.min(255, px[1] * m); o[n + 2] = Math.min(255, px[2] * m); o[n + 3] = px[3];
+  }
+  ox.putImageData(img, 0, 0);
+  return out;
+}
+
 let atlas = null;
 export function getAtlas() {
   if (atlas) return atlas;
   const canvas = document.createElement('canvas');
-  canvas.width = COLS * TS; canvas.height = ROWS * TS;
+  canvas.width = ATLAS_W; canvas.height = ATLAS_H;
   const ctx = canvas.getContext('2d');
+  const avg = {};
   tileKeys.forEach((key, i) => {
     const tile = document.createElement('canvas'); tile.width = tile.height = TS;
-    const tc = tile.getContext('2d');
+    const tc = tile.getContext('2d', { willReadFrequently: true });
     const rnd = mulberry32(1234 + i * 77);
     (PAINT[key] || PAINT.stone)(tc, rnd);
-    ctx.drawImage(tile, (i % COLS) * TS, Math.floor(i / COLS) * TS);
+    const hd = upscaleTile(tile, key, 100 + i * 13);
+    const cx = (i % COLS) * CELL, cy = Math.floor(i / COLS) * CELL;
+    ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, CELL, CELL); ctx.clip();
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) ctx.drawImage(hd, cx + PAD + dx * HD, cy + PAD + dy * HD);
+    ctx.restore();
+    const d = tc.getImageData(0, 0, TS, TS).data; let r = 0, g = 0, b = 0, n = 0;
+    for (let q = 0; q < d.length; q += 4) if (d[q + 3] > 40) { r += d[q]; g += d[q + 1]; b += d[q + 2]; n++; }
+    avg[key] = n ? [r / n / 255, g / n / 255, b / n / 255] : [0.8, 0.9, 1];
   });
   const tex = new THREE.CanvasTexture(canvas);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
-  atlas = { canvas, tex };
+  atlas = { canvas, tex, avg };
   return atlas;
-}
-
-// 方块的平均颜色 (用于挖掘时的碎屑)
-const colCache = {};
-export function blockColor(key) {
-  if (colCache[key]) return colCache[key];
-  const b = BY_KEY[key]; if (!b || !b.tiles) return 0x888888;
-  const { canvas } = getAtlas(), i = TILE_INDEX[b.tiles[1] || b.tiles[0]];
-  const d = canvas.getContext('2d').getImageData((i % COLS) * TS, Math.floor(i / COLS) * TS, TS, TS).data;
-  let r = 0, g = 0, bl = 0, n = 0; for (let k = 0; k < d.length; k += 4) if (d[k + 3] > 100) { r += d[k]; g += d[k + 1]; bl += d[k + 2]; n++; }
-  return (colCache[key] = n ? ((r / n) << 16) | ((g / n) << 8) | (bl / n) : 0x888888);
 }
 
 // UV 矩形: [u0, v0, u1, v1]
 export function tileUV(key) {
   const i = TILE_INDEX[key];
   const col = i % COLS, row = Math.floor(i / COLS);
-  const e = 0.0005;
-  return [col / COLS + e, 1 - (row + 1) / ROWS + e, (col + 1) / COLS - e, 1 - row / ROWS - e];
+  const x0 = col * CELL + PAD, y0 = row * CELL + PAD, e = 0.15;
+  return [(x0 + e) / ATLAS_W, 1 - (y0 + HD - e) / ATLAS_H, (x0 + HD - e) / ATLAS_W, 1 - (y0 + e) / ATLAS_H];
 }
+
+// 方块的平均颜色 (给碎屑粒子用) 与音效材质
+export function blockColor(key) {
+  const b = BY_KEY[key]; const a = getAtlas().avg;
+  const t = b && b.tiles ? (b.tiles[1] || b.tiles[0]) : null;
+  return (t && a[t]) || [0.6, 0.6, 0.6];
+}
+const SOUND = { grass: 'grass', dirt: 'dirt', leaves: 'grass', sand: 'sand', mars_sand: 'sand', sat_sand: 'sand', moon_dust: 'sand', log: 'wood', planks: 'wood', table: 'wood',
+  glass: 'glass', ice: 'glass', ura_ice: 'glass', ring_ice: 'glass', metal: 'metal', cockpit: 'metal', fuel_tank: 'metal', oxy_tank: 'metal', engine: 'metal', heat_shield: 'metal', fin: 'metal', pad: 'metal',
+  water: 'water', nep_sea: 'water', lava: 'water' };
+export const blockSound = (key) => SOUND[key] || 'stone';
 
 // 给界面用的图标 (data URL)
 const iconCache = {};
@@ -276,26 +329,22 @@ export function blockIcon(key) {
   if (iconCache[key]) return iconCache[key];
   const b = BY_KEY[key];
   const { canvas } = getAtlas();
-  const out = document.createElement('canvas'); out.width = out.height = 32;
-  const o = out.getContext('2d'); o.imageSmoothingEnabled = false;
-  const tile = (name) => {
-    const i = TILE_INDEX[name]; return [(i % COLS) * TS, Math.floor(i / COLS) * TS];
-  };
+  const S = 64;
+  const out = document.createElement('canvas'); out.width = out.height = S;
+  const o = out.getContext('2d'); o.imageSmoothingEnabled = true; o.imageSmoothingQuality = 'high';
+  const tile = (name) => { const i = TILE_INDEX[name]; return [(i % COLS) * CELL + PAD, Math.floor(i / COLS) * CELL + PAD]; };
   const [top, side] = [b.tiles[0], b.tiles[1] || b.tiles[0]];
-  // 简易等距立方体
   const draw = (name, a, bb, c, d, e, f, dim) => {
     const [sx, sy] = tile(name);
     o.save(); o.setTransform(a, bb, c, d, e, f);
-    o.drawImage(canvas, sx, sy, TS, TS, 0, 0, 1, 1);
+    o.drawImage(canvas, sx, sy, HD, HD, 0, 0, 1, 1);
     if (dim) { o.fillStyle = `rgba(0,0,0,${dim})`; o.fillRect(0, 0, 1, 1); }
     o.restore();
   };
-  // 顶面
-  draw(top, 8, 4, -8, 4, 16, 1, 0);
-  // 左面
-  draw(side, 8, 4, 0, 12, 8, 5, 0.18);
-  // 右面
-  draw(side, 8, -4, 0, 12, 16, 9, 0.32);
+  const u = S / 32;
+  draw(top, 8 * u, 4 * u, -8 * u, 4 * u, 16 * u, 1 * u, 0);
+  draw(side, 8 * u, 4 * u, 0, 12 * u, 8 * u, 5 * u, 0.2);
+  draw(side, 8 * u, -4 * u, 0, 12 * u, 16 * u, 9 * u, 0.36);
   iconCache[key] = out.toDataURL();
   return iconCache[key];
 }
