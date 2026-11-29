@@ -229,7 +229,7 @@ export const Multi: React.FC<{ dur: number }> = ({ dur }) => {
     </Bg>
   );
 };
-const m_multi = 150;
+const m_multi = 149;
 
 // ===== 14 手机 =====
 export const Mobile: React.FC<{ dur: number }> = ({ dur }) => {
@@ -249,7 +249,7 @@ export const Mobile: React.FC<{ dur: number }> = ({ dur }) => {
     </Bg>
   );
 };
-const m_mobile = 100;
+const m_mobile = 99;
 
 // ===== 15 部署 =====
 export const Deploy: React.FC<{ dur: number }> = ({ dur }) => {

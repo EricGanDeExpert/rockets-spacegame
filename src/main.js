@@ -8,6 +8,7 @@ import { MobManager } from './mobs.js';
 import { Hand } from './fx.js';
 import { Net } from './net.js';
 import { TouchControls } from './touch.js';
+import { Drops } from './drops.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS, blockSound, blockColor } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -109,7 +110,7 @@ class Game {
       document.body.classList.add('touch'); this.noLock = true; this.showQuests = false; this.touchCtl = new TouchControls(this);
       $('controls').innerHTML = T.controlsTouch.map((c) => `<li>${c}</li>`).join('');
     }
-    this.mobs = new MobManager(this); this.mobs.populate();
+    this.mobs = new MobManager(this); this.mobs.populate(); this.drops = new Drops(this);
     this.scene.add(this.camera);                                   // 手持物品挂在相机上,相机要在场景里
     this.hand = new Hand(this);
     this.resize();
@@ -183,7 +184,7 @@ class Game {
 
   loadPlanet(id) {
     const planet = PLANETS[id];
-    this.planetId = id; this.planet = planet;
+    this.planetId = id; this.planet = planet; if (this.drops) this.drops.clearPlanetView();
     if (this.worldRenderer) this.worldRenderer.dispose();
     if (!this.worlds[id]) {
       const w = new World(planet);
@@ -302,6 +303,7 @@ class Game {
       if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
+      if (e.code === 'KeyG') { e.preventDefault(); this.dropHeld(e.shiftKey); return; }
       if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
       if (e.code === 'KeyL' && this.hit && BLOCKS[this.hit.id].key === 'pad') { e.preventDefault(); this.openAssembly(); return; }
       if (e.code === 'KeyL' && this.hit && ROCKET_KEYS.has(BLOCKS[this.hit.id].key)) { e.preventDefault(); this.openLaunch(this.hit); return; }
@@ -453,6 +455,20 @@ class Game {
     $('cp-glow').style.opacity = Math.min(1, (d.power || 0) * (0.55 + Math.random() * 0.45));
   }
 
+  // ---------- 丢东西 (和队友互相给东西) ----------
+  dropHeld(all = false) {
+    if (this.mode !== 'play') return;
+    const i = this.selected, sl = this.inv.slots[i]; if (!sl) return;
+    const n = all ? sl.count : 1, dur = sl.dur, item = sl.item;
+    this.inv.takeFrom(i, n); this.renderHotbar();
+    this.dropStack(item, n, dur);
+    this.toast(`丢出 ${n} × ${itemName(item)}`, 900);
+  }
+  dropStack(item, n, dur) {
+    const p = this.player, dir = new THREE.Vector3(-Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), -Math.cos(p.yaw) * Math.cos(p.pitch));
+    this.drops.spawn({ item, count: n, dur, x: p.pos.x + dir.x * 0.6, y: p.pos.y + 1.45 + dir.y * 0.4, z: p.pos.z + dir.z * 0.6, vx: dir.x * 5, vy: dir.y * 4 + 2.5, vz: dir.z * 5 });
+    sfx.place('dirt');
+  }
   // ---------- 手机按钮 ----------
   touchPause() {
     if (this.mode === 'play') { this.mode = 'pause'; this.mouse.left = this.mouse.right = false; $('pause').classList.remove('hidden'); }
@@ -1387,6 +1403,8 @@ class Game {
       this.handleInteraction(dt);
       this.post.hurt = Math.min(1, this.hurtFlash * 1.6);
       if (this.mobs && !this.demo) this.mobs.update(dt);
+      if (this.drops) this.drops.update(dt);
+      this._liqT = (this._liqT || 0) + dt; if (this._liqT > 0.14) { this._liqT = 0; this.world.tickLiquids(70); }
     }
     this.watchFps(dt);
     this._vT = (this._vT || 0) + dt;

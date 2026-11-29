@@ -513,3 +513,5 @@ body.touch #tc-ground { z-index: 1; }
 .wa button { font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 99px; padding: 8px 18px; color: #fff; border: 1px solid var(--line2); background: rgba(255, 255, 255, .1); transition: filter .15s, background .15s; }
 .wa .go { background: linear-gradient(135deg, #2fb27a, #1b7c8e); border-color: rgba(255, 255, 255, .3); } .wa button:hover { filter: brightness(1.15); }
 .wa .del:hover { background: rgba(255, 90, 80, .35); }
+#touch #tb-drop { right: calc(190px + env(safe-area-inset-right)); bottom: 126px; width: 46px !important; height: 46px !important; font-size: 20px !important; }
+#screen.re .panel, #screen.re .book { animation: none !important; }

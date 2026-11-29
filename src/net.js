@@ -106,8 +106,31 @@ export class Net {
   }
 
   // ---- 每帧 ----
+  // ---- 全队共享任务进度: 把自己新增的统计 (挖了什么 / 做了什么 / 去过哪) 发给大家,大家加起来 ----
+  statSnap() {
+    const s = this.game.stats, cp = (o) => ({ ...(o || {}) });
+    return { c: { mined: cp(s.mined), crafted: cp(s.crafted), smelted: cp(s.smelted) }, n: { launched: s.launched || 0, placedLava: s.placedLava || 0, placedSea: s.placedSea || 0, placedBlocks: s.placedBlocks || 0, assembled: s.assembled || 0 }, f: { visited: Object.keys(s.visited || {}), keys: Object.keys(s.keys || {}), launchedFrom: Object.keys(s.launchedFrom || {}) } };
+  }
+  statDelta() {
+    const a = this._snap, b = this.statSnap(), d = { c: {}, n: {}, f: {} }; let any = false;
+    for (const grp of ['mined', 'crafted', 'smelted']) for (const [k, v] of Object.entries(b.c[grp])) { const dv = v - ((a.c[grp] || {})[k] || 0); if (dv > 0) { (d.c[grp] = d.c[grp] || {})[k] = dv; any = true; } }
+    for (const [k, v] of Object.entries(b.n)) { const dv = v - (a.n[k] || 0); if (dv > 0) { d.n[k] = dv; any = true; } }
+    for (const [k, arr] of Object.entries(b.f)) { const nw = arr.filter((x) => !(a.f[k] || []).includes(x)); if (nw.length) { d.f[k] = nw; any = true; } }
+    this._snap = b; return any ? d : null;
+  }
+  applyStatDelta(d, full = false) {
+    const s = this.game.stats;
+    for (const [grp, o] of Object.entries(d.c || {})) { s[grp] = s[grp] || {}; for (const [k, v] of Object.entries(o)) s[grp][k] = full ? Math.max(s[grp][k] || 0, v) : (s[grp][k] || 0) + v; }
+    for (const [k, v] of Object.entries(d.n || {})) s[k] = full ? Math.max(s[k] || 0, v) : (s[k] || 0) + v;
+    for (const [k, arr] of Object.entries(d.f || {})) { s[k] = s[k] || {}; for (const x of arr) { if (k === 'keys' && !s.keys[x]) this.game.onKeyItem(x, true); s[k][x] = k === 'launchedFrom' ? true : 1; } }
+    this._snap = this.statSnap();           // 别人带来的不要再原样发回去
+    this.game.renderQuests && this.game.renderQuests();
+  }
   update(dt) {
-    this.t += dt; this.tPos += dt; this.tBlk += dt; this.tHello += dt;
+    this.t += dt;
+    if (!this._snap) this._snap = this.statSnap();
+    this._tStat = (this._tStat || 0) + dt;
+    if (this._tStat > 1.2 && this.status === 'online') { this._tStat = 0; const d = this.statDelta(); if (d) this.send({ type: 'stats', d }); } this.tPos += dt; this.tBlk += dt; this.tHello += dt;
     const g = this.game, pl = g.player;
     const show = ['play', 'pause', 'ui'].includes(g.mode) || g.mode === 'ascent' || g.mode === 'descent';
     if (this.tPos > 0.16 && this.status === 'online') {
@@ -137,7 +160,7 @@ export class Net {
     switch (m.type) {
       case 'hello': {
         const p = this.peer(m.id); if (!p.announced) { p.announced = true; g.chatLine('', `${m.name || '玩家'} 加入了房间`, true); } p.setName(m.name || '玩家'); p.planet = m.planet; p.pvp = !!m.pvp; if (m.opts || m.png) p.setSkin(m.opts, m.png);
-        if (!m.reply && !p.greeted) { p.greeted = true; this.hello(true); }
+        if (!m.reply && !p.greeted) { p.greeted = true; this.hello(true); const f = this.statSnap(); this.send({ type: 'statfull', d: { c: f.c, n: f.n, f: f.f } }); }
         break;
       }
       case 'pos': {
@@ -153,6 +176,10 @@ export class Net {
         this.applyMods(m.planet, m.mods); break;
       }
       case 'chat': g.chatLine(m.name, m.text); break;
+      case 'stats': this.applyStatDelta(m.d); break;
+      case 'statfull': this.applyStatDelta(m.d, true); break;
+      case 'drop': if (g.drops) g.drops.spawn(m, true); break;
+      case 'pick': if (g.drops) g.drops.remove(m.id, true); break;
       case 'key': if (!g.stats.keys[m.planet]) { g.chatLine('', `★ ${m.name} 完成了 ${PLANETS[m.planet].name}! 全队共享进度`, true); g.onKeyItem(m.planet, true); } break;
       case 'hit': if (m.to === this.id) this.receiveHit(m); break;
       case 'kill': g.chatLine('', `☠ ${m.killer} 击败了 ${m.victim}`, true); break;

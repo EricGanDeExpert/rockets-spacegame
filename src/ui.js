@@ -51,7 +51,7 @@ export class UIManager {
   get inv() { return this.game.inv; }
 
   show(kind, furnaceKey) {
-    this.kind = kind; this.furnace = furnaceKey ? this.game.furnaces.get(furnaceKey) : null;
+    this.root.classList.remove('re'); this.kind = kind; this.furnace = furnaceKey ? this.game.furnaces.get(furnaceKey) : null;
     this.cw = kind === 'table' ? 3 : kind === 'inventory' ? 2 : 0;
     this.grid = new Array(this.cw * this.cw).fill(null);
     this.out = null; this.cursor = null; this.open = true;
@@ -90,7 +90,14 @@ export class UIManager {
   onMouse(e) {
     const book = e.target.closest('[data-book]');
     if (book) { e.preventDefault(); this.bookClick(book.dataset.book, book.dataset.act); return; }
-    const el = e.target.closest('.slot'); if (!el) return;
+    const el = e.target.closest('.slot');
+    if (!el) {                                            // 手里拿着东西,点到面板外面 = 丢出去 (左键整组, 右键一个)
+      if (this.cursor && !e.target.closest('.panel, .book, #launch, #assembly, button, [data-help]') && this.game.drops) {
+        e.preventDefault(); const c = this.cursor, n = e.button === 2 || this.rightMode ? 1 : c.count;
+        this.game.dropStack(c.item, n, c.dur); c.count -= n; if (c.count <= 0) this.cursor = null; this.render();
+      }
+      return;
+    }
     e.preventDefault();
     const t = el.dataset.t, i = +el.dataset.i;
     const right = e.button === 2 || !!this.rightMode;
@@ -300,5 +307,5 @@ export class UIManager {
     this.moveCursor();
   }
   // 每帧更新熔炉进度
-  tick() { if (this.open && this.kind === 'furnace' && !this.drag) this.render(); }
+  tick() { if (this.open && this.kind === 'furnace' && !this.drag) { this.root.classList.add('re'); this.render(); } }
 }

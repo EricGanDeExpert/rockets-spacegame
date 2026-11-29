@@ -30,12 +30,12 @@ export class World {
     const c = this.chunks[(x >> 4) + (z >> 4) * this.nc];
     return c[((y * CS) + (z & 15)) * CS + (x & 15)];
   }
-  set(x, y, z, id) {
+  set(x, y, z, id, silent = false) {
     if (y < 0 || y >= H || x < 0 || z < 0 || x >= this.sizeX || z >= this.sizeZ) return false;
     const cx = x >> 4, cz = z >> 4;
     this.chunks[cx + cz * this.nc][((y * CS) + (z & 15)) * CS + (x & 15)] = id;
     this.topS[x * this.sizeZ + z] = -2; this.topL[x * this.sizeZ + z] = -2;
-    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); this.edits = (this.edits || 0) + 1; if (this.onEdit) this.onEdit(x, y, z, id); }
+    if (!this.generating) { this.mods.set((x * this.sizeZ + z) * H + y, id); this.edits = (this.edits || 0) + 1; if (!silent && this.onEdit) this.onEdit(x, y, z, id); this.lqPush(x, y, z); }
     if (this.onDirty) {
       this.onDirty(cx, cz);
       if ((x & 15) === 0) this.onDirty(cx - 1, cz);
@@ -44,6 +44,27 @@ export class World {
       if ((z & 15) === 15) this.onDirty(cx, cz + 1);
     }
     return true;
+  }
+  // ---- 液体流动: 水 / 岩浆会流进你挖开的洞里,并且会往下流、往旁边流,直到和原来的水面一样高 ----
+  lqPush(x, y, z) {
+    if (!this.lq) this.lq = new Set();
+    const k = (a, b, c) => { if (b >= 0 && b < H && a >= 0 && c >= 0 && a < this.sizeX && c < this.sizeZ) this.lq.add((a * this.sizeZ + c) * H + b); };
+    k(x, y, z); k(x + 1, y, z); k(x - 1, y, z); k(x, y, z + 1); k(x, y, z - 1); k(x, y + 1, z); k(x, y - 1, z);
+  }
+  tickLiquids(max = 60) {
+    if (!this.lq || !this.lq.size) return 0;
+    let n = 0; const batch = [];
+    for (const k of this.lq) { batch.push(k); if (batch.length >= max) break; }
+    for (const k of batch) this.lq.delete(k);
+    for (const key of batch) {
+      const y = key % H, t = (key - y) / H, z = t % this.sizeZ, x = (t - z) / this.sizeZ;
+      if (this.get(x, y, z) !== B.air) continue;
+      let fill = 0;
+      const up = this.get(x, y + 1, z); if (BLOCKS[up].liquid) fill = up;
+      if (!fill) for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nb = this.get(x + dx, y, z + dz); if (BLOCKS[nb].liquid) { fill = nb; break; } }
+      if (fill) { this.set(x, y, z, fill, true); n++; }
+    }
+    return n;
   }
   modsToArray() { const a = []; for (const [k, v] of this.mods) a.push(k, v); return a; }
   // oldSize: 存档时这个世界的边长 (旧版世界更小; 按旧尺寸解码并平移到新的出生点/发射台)

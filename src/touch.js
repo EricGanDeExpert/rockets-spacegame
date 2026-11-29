@@ -13,6 +13,7 @@ export class TouchControls {
         <button id="tb-use" class="tb" aria-label="放置 / 使用">✋</button>
         <button id="tb-jump" class="tb" aria-label="跳">⤒</button>
         <button id="tb-run" class="tb sm" aria-label="跑">🏃</button>
+        <button id="tb-drop" class="tb sm" aria-label="丢东西">🎁</button>
       </div>
       <div id="tc-space">
         <div class="sp-l"><button data-k="KeyA">◀</button><button data-k="KeyD">▶</button></div>
@@ -36,6 +37,7 @@ export class TouchControls {
     this.hold('tb-mine', () => { if (game.mode === 'play') game.mouse.left = true; }, () => { game.mouse.left = false; });
     this.hold('tb-use', () => { if (game.mode === 'play') { game.mouse.right = true; game.placeCooldown = 0; } }, () => { game.mouse.right = false; });
     this.hold('tb-jump', () => { game.player.keys.Space = true; }, () => { game.player.keys.Space = false; });
+    this.tap('tb-drop', () => game.dropHeld(false));
     this.tap('tb-run', () => { this.run = !this.run; $('tb-run').classList.toggle('on', this.run); });
     // 太空按钮
     $('tc-space').querySelectorAll('button').forEach((b) => {
