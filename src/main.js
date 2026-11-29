@@ -354,6 +354,19 @@ class Game {
     if (waiting.length) msg += `  ${waiting.join('、')}`;
     if (!nxt.length) msg += ' 你走到了太阳系的尽头!';
     this.toast(msg, 9000); sfx.quest(); this.save();
+    if (ORDER.every((q) => this.stats.keys[q]) && !this.stats.won) { this.stats.won = true; setTimeout(() => this.showVictory(), 2500); }
+  }
+  // 通关: 7 颗星球的 ★ 都拿到了
+  showVictory() {
+    const s = this.stats, sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0), mins = Math.round((s.playSec || 0) / 60);
+    const box = $('victory');
+    box.innerHTML = `<div class="vbox"><div class="vstar">🏆</div><h1>你征服了太阳系!</h1><p>从一块草地出发,拿到了 7 颗星球的 ★ 关键物品</p>
+      <div class="vstats"><div><b>${mins}</b><span>分钟</span></div><div><b>${sum(s.mined)}</b><span>挖掉的方块</span></div><div><b>${sum(s.crafted)}</b><span>做出的东西</span></div><div><b>${s.launched || 0}</b><span>次发射</span></div><div><b>${Object.keys(s.visited || {}).length}</b><span>到过的星球</span></div></div>
+      ${this.net ? '<p class="vteam">这是全队一起完成的!</p>' : ''}
+      <div class="btnrow"><button id="v-share" class="big">📋 复制战绩</button><button id="v-close" class="big alt">继续探索</button></div></div>`;
+    box.classList.remove('hidden'); sfx.quest(); this.mouse.left = this.mouse.right = false; document.exitPointerLock && document.exitPointerLock();
+    $('v-close').onclick = () => { box.classList.add('hidden'); this.lockPointer(); };
+    $('v-share').onclick = () => { const t = `🚀 我在《火箭太空探险》里通关了太阳系! 用时 ${mins} 分钟,挖了 ${sum(s.mined)} 个方块,发射 ${s.launched || 0} 次。`; try { navigator.clipboard.writeText(t); this.toast('已复制!'); } catch (e) { this.toast(t, 6000); } };
   }
 
   // ---------- 玩法手册 ----------

@@ -47,7 +47,7 @@ export class Drops {
       // 捡起
       if (g.mode === 'play' && d.age > 1.1) {
         const dx = p.x - d.pos.x, dy = p.y + 0.9 - d.pos.y, dz = p.z - d.pos.z;
-        if (dx * dx + dy * dy + dz * dz < 2.2) {
+        if (dx * dx + dy * dy + dz * dz < 3.6) {
           const left = g.inv.add(d.item, d.count, d.dur);
           if (left < d.count) { g.toast(`+${d.count - left} ${g.itemName(d.item)}`); g.renderHotbar(); }
           if (left <= 0) this.remove(d.id); else d.count = left;

@@ -515,3 +515,14 @@ body.touch #tc-ground { z-index: 1; }
 .wa .del:hover { background: rgba(255, 90, 80, .35); }
 #touch #tb-drop { right: calc(190px + env(safe-area-inset-right)); bottom: 126px; width: 46px !important; height: 46px !important; font-size: 20px !important; }
 #screen.re .panel, #screen.re .book { animation: none !important; }
+
+/* 通关画面 */
+#victory { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 30%, rgb(52,36,108), rgb(4,6,18)); }
+#victory.hidden { display: none; }
+#victory .vbox { text-align: center; color: #fff; padding: 24px; max-width: 94vw; animation: panelIn .8s both; }
+#victory .vstar { font-size: 84px; filter: drop-shadow(0 0 30px #ffd34a); }
+#victory h1 { font-size: clamp(30px, 6vw, 56px); margin: 6px 0; background: linear-gradient(90deg, #ffd34a, #ff8a4a); -webkit-background-clip: text; color: transparent; }
+#victory p { color: #cfe0ff; margin: 6px 0 18px; } #victory .vteam { color: #6fe06f; font-weight: 700; }
+#victory .vstats { display: flex; gap: 22px; justify-content: center; flex-wrap: wrap; margin: 12px 0 22px; }
+#victory .vstats div { min-width: 96px; background: #ffffff14; border: 1px solid #ffffff30; border-radius: 14px; padding: 12px 14px; }
+#victory .vstats b { display: block; font-size: 34px; color: #ffd34a; } #victory .vstats span { font-size: 13px; color: #cfe0ff; }
