@@ -3,6 +3,11 @@ import { T, UI, R, S, V, Q } from './zh.js';
 import { QUESTS } from './quests.js';
 import { sfx } from './audio.js';
 import { HELP } from './help.js';
+import { PLANS, materialsFor } from './rocketplans.js';
+import { MobManager } from './mobs.js';
+import { Hand } from './fx.js';
+import { Net } from './net.js';
+import { TouchControls } from './touch.js';
 import { UNLOCK, KEY_ITEM, ORDER, CHALLENGE } from './progression.js';
 import { B, BLOCKS, blockSound, blockColor } from './blocks.js';
 import { PLANETS } from './planets.js';
@@ -66,8 +71,9 @@ class Game {
     const probe = document.createElement('canvas');
     if (!(probe.getContext('webgl2') || probe.getContext('webgl'))) throw new Error('WebGL is not available (getContext returned null)');
     this.canvas = $('game');
+    this.touch = matchMedia('(pointer: coarse)').matches || /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.touch ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2));   // 手机降低渲染分辨率,更流畅
     initRocketEnv(this.renderer);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 600);
@@ -75,9 +81,10 @@ class Game {
     this.furnaces = new Map();
     this.ui = new UIManager(this);
     this._uiT = 0; this._hudT = 0; this._mapT = 0;
-    this.worlds = {}; this.pendingMods = {}; this._saveT = 0;
+    this.worlds = {}; this.pendingMods = {}; this.pendingSizes = {}; this._saveT = 0;
     this.stats = { mined: {}, crafted: {}, smelted: {}, visited: { earth: 1 }, launched: 0, launchedFrom: {}, placedLava: 0, keys: {} };
     this.unlockAll = new URLSearchParams(location.search).has('creative');
+    this.armor = [null]; this.attackCd = 0;
     this.health = 20; this.o2 = 100; this.lastHurt = 99; this.hurtFlash = 0; this.grace = 0; this.showQuests = true;
     this.god = new URLSearchParams(location.search).has('god');
     this.rocket = null; this.rocketFuel = 0; this.checkpoint = null; this.pendingTarget = null;
@@ -98,6 +105,13 @@ class Game {
     this.loadPlanet('earth');
     this.space = new Space(this);
     this.cine = new Cinematic(this);
+    if (this.touch) {                                              // 手机: 没有鼠标锁定,用触屏按钮
+      document.body.classList.add('touch'); this.noLock = true; this.showQuests = false; this.touchCtl = new TouchControls(this);
+      $('controls').innerHTML = T.controlsTouch.map((c) => `<li>${c}</li>`).join('');
+    }
+    this.mobs = new MobManager(this); this.mobs.populate();
+    this.scene.add(this.camera);                                   // 手持物品挂在相机上,相机要在场景里
+    this.hand = new Hand(this);
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
     try { if (sessionStorage.getItem('rockets_autostart') === 'new') { sessionStorage.removeItem('rockets_autostart'); setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
@@ -105,7 +119,8 @@ class Game {
 
   // ---------- 角色外观 ----------
   initSkin() {
-    this.model = new PlayerModel(paintSkin(loadSkinSettings()));
+    this.skinOpts = loadSkinSettings();
+    this.model = new PlayerModel(paintSkin(this.skinOpts));
     this.model.root.visible = false;
     this.scene.add(this.model.root);
     const png = loadCustomPng();
@@ -173,14 +188,16 @@ class Game {
     if (!this.worlds[id]) {
       const w = new World(planet);
       w.generating = true; this.ensurePad(w); w.generating = false;
-      if (this.pendingMods[id]) { w.applyMods(this.pendingMods[id]); delete this.pendingMods[id]; }
+      if (this.pendingMods[id]) { w.applyMods(this.pendingMods[id], this.pendingSizes[id]); delete this.pendingMods[id]; delete this.pendingSizes[id]; }
       this.worlds[id] = w;
     }
     this.world = this.worlds[id];
+    this.world.onEdit = (x, y, z, bid) => { if (this.net) this.net.queueBlock(id, x, y, z, bid); };
     this.worldRenderer = new WorldRenderer(this.scene, this.world);
     this.worldRenderer.hooks = { scan: scanRocket, build: (rel) => { const g = buildRocketMesh(rel); for (const e of g.userData.engines) e.outer.visible = e.inner.visible = e.glow.visible = false; return g; }, anim: (g, t) => setFlames(g, 0, t) };
     if (!this.player) this.player = new Player(this.world, this.camera); else this.player.setWorld(this.world);
     this.restoreSky();
+    if (this.mobs && !this.demo) this.mobs.populate();
   }
   restoreSky() {
     const planet = this.planet;
@@ -215,6 +232,12 @@ class Game {
     $('controls').innerHTML = T.controls.map((c) => `<li>${c}</li>`).join('');
     $('pause-text').textContent = T.resume;
     $('btn-start').onclick = () => this.start(false);
+    $('btn-mp').onclick = () => this.openMp();
+    $('mp-back').onclick = () => { $('mp').classList.add('hidden'); $('menu').classList.remove('hidden'); };
+    $('mp-join').onclick = () => this.joinRoom();
+    $('mp-rand').onclick = () => { $('mp-room').value = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join(''); };
+    $('chatbox').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.closeChat(true); } else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(false); } });
+    $('p-pvp').onclick = () => { if (this.net) { this.net.pvp = !this.net.pvp; this.net.hello(false); this.updateMpBadge(); } };
     $('btn-help').onclick = () => this.openHelp('basic');
     $('help-btn').onclick = () => this.openHelp(this.helpTopicFor());
     $('help-x').onclick = () => this.closeHelp();
@@ -225,7 +248,7 @@ class Game {
     $('btn-continue').textContent = T.cont;
     if (this.hasSave()) $('btn-continue').classList.remove('hidden');
     $('btn-continue').onclick = () => this.start(true);
-    addEventListener('beforeunload', () => this.save());
+    addEventListener('beforeunload', () => { this.save(); if (this.net) this.net.close(); });
     const wake = () => { if (!sfx.ready) { sfx.init(); if (this.mode === 'menu') { sfx.setMood('menu'); sfx.setAmbience('menu'); } } };
     addEventListener('pointerdown', wake); addEventListener('keydown', wake);
     document.addEventListener('click', (e) => { if (e.target.closest('button, .slot, .bk, .dst')) sfx.click(); }, true);
@@ -254,7 +277,12 @@ class Game {
       else if (this.mode === 'play' && !this.helpOpen) { this.mode = 'pause'; $('pause').classList.remove('hidden'); this.mouse.left = this.mouse.right = false; }
     });
     addEventListener('keydown', (e) => {
-      if (e.repeat && e.code !== 'KeyW') { /* 忽略重复 */ }
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {      // 在输入框里打字: 不触发游戏快捷键
+        if (e.code === 'Escape') { if (this.helpOpen) this.closeHelp(); else if (this.chatOpen) this.closeChat(false); }
+        return;
+      }
+      if (e.code === 'Enter' && this.net && this.mode === 'play') { e.preventDefault(); this.openChat(); return; }
       this.player.keys[e.code] = true;
       if (this.helpOpen) { if (e.code === 'Escape' || e.code === 'KeyH' || e.code === 'F1') { e.preventDefault(); this.closeHelp(); } return; }
       if ((e.code === 'KeyH' || e.code === 'F1') && ['play', 'pause', 'ui', 'space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); this.openHelp(this.helpTopicFor()); return; }
@@ -262,6 +290,7 @@ class Game {
         if (e.code === 'KeyE' || e.code === 'Escape') { e.preventDefault(); this.closeUI(); }
         return;
       }
+      if ((e.code === 'F5' || e.code === 'Tab') && ['ascent', 'descent'].includes(this.mode) && !this.demo) { e.preventDefault(); this.cine.toggleView(); return; }
       if (e.code === 'Escape') {
         if (this.demo) { location.reload(); return; }
         if (this.mode === 'pause' && !$('pause').classList.contains('hidden')) { e.preventDefault(); this.resumeFromPause(0); return; }
@@ -273,6 +302,7 @@ class Game {
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
       if (e.code === 'KeyM') this.toast(sfx.toggleMute() ? '🔇' : '🔊');
+      if (e.code === 'KeyL' && this.hit && BLOCKS[this.hit.id].key === 'pad') { e.preventDefault(); this.openAssembly(); return; }
       if (e.code === 'KeyL' && this.hit && ROCKET_KEYS.has(BLOCKS[this.hit.id].key)) { e.preventDefault(); this.openLaunch(this.hit); return; }
       if (e.code === 'KeyQ') { this.showQuests = !this.showQuests; this.renderQuests(); }
       if (/^Digit[1-9]$/.test(e.code)) this.select(+e.code.slice(5) - 1);
@@ -294,6 +324,7 @@ class Game {
   }
 
   lockPointer() {
+    if (this.touch) return;
     try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* 需要用户手势 */ }
   }
 
@@ -307,10 +338,11 @@ class Game {
     const need = (UNLOCK[id] || []).filter((p) => !(this.stats.keys && this.stats.keys[p]));
     return need.map((p) => PLANETS[p].name).join('、') || '—';
   }
-  onKeyItem(planetId) {
+  onKeyItem(planetId, fromNet = false) {
     if (!this.stats.keys) this.stats.keys = {};
     if (this.stats.keys[planetId]) return;
     this.stats.keys[planetId] = true;
+    if (this.net && !fromNet) this.net.sendKey(planetId);
     const nxt = ORDER.filter((q) => (UNLOCK[q] || []).includes(planetId));
     const opened = nxt.filter((q) => this.isUnlocked(q)).map((q) => PLANETS[q].name);
     const waiting = nxt.filter((q) => !this.isUnlocked(q)).map((q) => `${PLANETS[q].name} (还需完成 ${this.lockReason(q)})`);
@@ -347,9 +379,95 @@ class Game {
     }
   }
 
+  // ---------- 联机 ----------
+  openMp() {
+    let saved = {}; try { saved = JSON.parse(localStorage.getItem('rockets_mp') || '{}'); } catch (e) { /* 忽略 */ }
+    $('mp-name').value = saved.name || ('玩家' + Math.floor(Math.random() * 900 + 100));
+    $('mp-room').value = saved.room || ''; $('mp-mode').value = saved.mode || 'coop'; $('mp-kind').value = saved.kind || 'online';
+    $('mp-url').value = saved.url && !/supabase/.test(saved.url) ? saved.url : ''; $('mp-key').value = saved.key || ''; $('mp-msg').textContent = '';
+    $('menu').classList.add('hidden'); $('mp').classList.remove('hidden');
+  }
+  async joinRoom() {
+    const name = $('mp-name').value.trim() || '玩家', kind = $('mp-kind').value, mode = $('mp-mode').value;
+    let room = $('mp-room').value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!room) { room = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join(''); $('mp-room').value = room; }
+    try { localStorage.setItem('rockets_mp', JSON.stringify({ name, room, mode, kind, url: $('mp-url').value.trim(), key: $('mp-key').value.trim() })); } catch (e) { /* 忽略 */ }
+    $('mp-msg').textContent = '正在连接…'; $('mp-join').disabled = true;
+    try {
+      const net = new Net(this, { kind, room, name, pvp: mode === 'pvp', url: $('mp-url').value.trim(), key: $('mp-key').value.trim() });
+      await net.connect();
+      this.net = net;
+    } catch (e) {
+      $('mp-msg').textContent = '连不上: ' + (e && e.message ? e.message : e) + (kind === 'online' ? ' — 可以先选“本机测试”试试。' : '');
+      $('mp-join').disabled = false; return;
+    }
+    $('mp-join').disabled = false; $('mp').classList.add('hidden');
+    await this.start(false, false, true);
+    this.net.announce();
+    this.chatLine('', `已加入房间 ${room} (${mode === 'pvp' ? '对战' : '合作'}模式)。把房间号告诉朋友。按 Enter 聊天`, true);
+  }
+  chatLine(name, text, sys = false) {
+    const log = $('chatlog'); if (!log) return;
+    const d = document.createElement('div'); if (sys) d.className = 'sys';
+    d.textContent = sys ? text : `${name}: ${text}`; log.appendChild(d);
+    while (log.children.length > 8) log.removeChild(log.firstChild);
+    setTimeout(() => { if (d.parentNode && !this.chatOpen) d.remove(); }, 14500);
+  }
+  openChat() {
+    if (!this.net || this.mode !== 'play') return;
+    this.chatOpen = true; this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock(); $('chat').classList.add('open');
+    const box = $('chatbox'); box.classList.remove('hidden'); box.value = ''; setTimeout(() => box.focus(), 30);
+  }
+  closeChat(send) {
+    const box = $('chatbox'), text = box.value.trim();
+    if (send && text && this.net) { this.net.sendChat(text); this.chatLine(this.net.name, text); }
+    box.classList.add('hidden'); box.blur(); $('chat').classList.remove('open'); this.chatOpen = false;
+    if (this.noLock) { this.mode = 'play'; return; }
+    this.mode = 'pause'; this.lockPointer();
+    setTimeout(() => { if (this.mode === 'pause' && document.pointerLockElement !== this.canvas) $('pause').classList.remove('hidden'); }, 200);
+  }
+  updateMpBadge() {
+    const b = $('mp-badge'); if (!b || !this.net) return;
+    const n = this.net.peers.size + 1;
+    const txt = `👥 房间 ${this.net.room} · ${n} 人 · ${this.net.pvp ? '⚔ 对战' : '🤝 合作'}`;
+    if (b.textContent !== txt) b.textContent = txt; b.classList.remove('hidden');
+    const list = [`<b>${this.net.name}</b> (你) — ${PLANETS[this.planetId].name}`, ...[...this.net.peers.values()].map((p) => `${p.name} — ${PLANETS[p.planet] ? PLANETS[p.planet].name : ''}${p.pvp ? ' ⚔' : ''}`)].join('<br>');
+    if (this._plist !== list) { this._plist = list; $('p-players').innerHTML = '房间成员:<br>' + list; }
+    $('p-pvp').classList.remove('hidden'); $('p-pvp').textContent = this.net.pvp ? '⚔ 对战: 开 (点这里关闭)' : '🤝 合作: 对战已关 (点这里开启对战)';
+  }
+
+  // ---------- 驾驶舱第一人称 ----------
+  setCockpit(on) {
+    this.cockpitOn = !!on; $('cockpit').classList.toggle('hidden', !on);
+    if (!on) { $('cockpit').style.transform = ''; $('cp-glow').style.opacity = 0; }
+  }
+  setCockpitHud(d) {
+    if (!this.cockpitOn) return;
+    const items = d.items || [['高度', Math.round(d.alt) + ' m'], ['速度', Math.round(d.spd * 3.6) + ' km/h'], ['过载', d.g.toFixed(1) + ' G', d.g > 2.2], [d.t !== null && d.t !== undefined ? '发射倒计时' : '主引擎', d.t !== null && d.t !== undefined ? 'T-' + d.t.toFixed(1) : (d.power > 0.1 ? '点火' : '待机')]];
+    const html = items.map(([l, v, w]) => `<div class="gg ${w ? 'warn' : ''}"><small>${l}</small><b>${v}</b></div>`).join('');
+    const dash = $('cp-dash'); if (dash.innerHTML !== html) dash.innerHTML = html;
+    const sh = d.shake || 0;
+    $('cockpit').style.transform = sh > 0.01 ? `translate(${(Math.random() - 0.5) * sh * 14}px, ${(Math.random() - 0.5) * sh * 14}px)` : '';
+    $('cp-glow').style.opacity = Math.min(1, (d.power || 0) * (0.55 + Math.random() * 0.45));
+  }
+
+  // ---------- 手机按钮 ----------
+  touchPause() {
+    if (this.mode === 'play') { this.mode = 'pause'; this.mouse.left = this.mouse.right = false; $('pause').classList.remove('hidden'); }
+    else if (this.mode === 'pause') this.resumeFromPause(0);
+    else if (this.mode === 'ui') this.closeUI();
+    else if (['space', 'ascent', 'descent'].includes(this.mode)) { if (this.menuOpen) this.resumeFromPause(0); else this.openPauseMenu(); }
+  }
+  touchView() {
+    if (this.mode === 'play') { this.third = (this.third + 1) % 3; this.toast(['视角: 第一人称', '视角: 背后', '视角: 正面'][this.third], 1200); }
+    else if (['ascent', 'descent'].includes(this.mode)) this.cine.toggleView();
+    else if (this.mode === 'space') this.spaceKey({ code: 'Tab', preventDefault() {} });
+  }
   // ---------- 暂停菜单 (Esc) ----------
   resumeFromPause(btn = 0) {
     if (this.menuOpen) { this.menuOpen = false; $('pause').classList.add('hidden'); return; }   // 太空 / 过场中的暂停
+    if (this.noLock) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.heldBtn = btn;                                  // 记住按下的键: 恢复后直接开始挖
     this.lockPointer();
     setTimeout(() => {
@@ -397,7 +515,7 @@ class Game {
   }
   closeUI() {
     sfx.close(); this.ui.hide(); this.renderHotbar();
-    $('launch').classList.add('hidden'); this.scan = null; this.save();
+    $('launch').classList.add('hidden'); $('assembly').classList.add('hidden'); this.scan = null; this.save();
     if (this.noLock) { this.mode = 'play'; return; }
     this.mode = 'pause';
     this.lockPointer();
@@ -411,6 +529,7 @@ class Game {
       const s = this.inv.slots[i];
       const d = document.createElement('div');
       d.className = 'slot' + (i === this.selected ? ' sel' : '');
+      d.onclick = () => { if (this.mode === 'play') this.select(i); };
       if (s) d.innerHTML = `<img src="${itemIcon(s.item)}" alt=""><span class="n">${s.count > 1 ? s.count : ''}</span>` +
         (s.dur !== undefined ? `<span class="dur"><i style="width:${(s.dur / ITEMS[s.item].dur) * 100}%"></i></span>` : '');
       hb.appendChild(d);
@@ -422,15 +541,16 @@ class Game {
     clearTimeout(this._tt); this._tt = setTimeout(() => (t.style.opacity = 0), ms);
   }
 
-  async start(cont = false, quick = false) {
+  async start(cont = false, quick = false, mp = false) {
     sfx.init(); this.removeMenuRocket(); sfx.setMood(this.planetId); sfx.setAmbience(this.planetId);
     if (cont) { try { this.applySave(JSON.parse(localStorage.getItem('rockets_save_v1'))); } catch (e) { cont = false; } }
-    else if (!quick && this.hasSave() && !this._confirmNew) {
+    else if (!quick && !mp && this.hasSave() && !this._confirmNew) {
       this._confirmNew = true; $('btn-start').textContent = '再点一次: 覆盖旧存档并开始新游戏';
       setTimeout(() => { this._confirmNew = false; $('btn-start').textContent = T.start; }, 4000); return;
     }
     if (quick) { this.noSave = true; this.quickGuide = true; this.unlockAll = true; }
-    if (!cont && !quick) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
+    if (mp) this.noSave = true;                // 联机时不覆盖你的单人存档
+    if (!cont && !quick && !mp) { try { localStorage.removeItem('rockets_save_v1'); } catch (e) { /* 忽略 */ } }
     $('menu').classList.add('hidden');
     $('loading').classList.remove('hidden');
     $('loading-text').textContent = T.loading;
@@ -446,11 +566,12 @@ class Game {
     $('loading').classList.add('hidden');
     $('hud').classList.remove('hidden');
     if (quick) this.setupQuick();
-    if (!cont && !quick && new URLSearchParams(location.search).has('creative')) {
+    if (!cont && !quick && !mp && new URLSearchParams(location.search).has('creative')) {
       for (const k of ['planks', 'table', 'furnace', 'log', 'glass', 'cobble', 'coal', 'iron_ore', 'copper_ore', 'sand']) this.inv.add(k, 64);
       for (const k of ['iron_pickaxe', 'iron_axe', 'iron_shovel']) this.inv.add(k, 1);
     }
     this.toast(quick ? T.hint.quick : cont ? T.hint.cont : T.hint.start, quick ? 7000 : 1600);
+    if (this.touch) { this.mode = 'play'; $('pause').classList.add('hidden'); return; }
     this.mode = 'pause';
     $('pause').classList.remove('hidden');
     this.lockPointer();
@@ -486,9 +607,33 @@ class Game {
     }
     if (hit) this.outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
 
+    // 攻击生物 / 其他玩家 (对着它们按左键)
+    this.attackCd = Math.max(0, this.attackCd - dt);
+    let attacking = false;
+    if (this.mouse.left && ((this.mobs && this.mobs.list.length) || this.net)) {
+      const eye = p.eye, dirv = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(p.pitch, p.yaw, 0, 'YXZ'));
+      const mt = this.mobs ? this.mobs.pick(eye, dirv, 3.8) : null, pt = this.net ? this.net.pick(eye, dirv, 3.8) : null;
+      const bd = hit ? Math.hypot(hit.x + 0.5 - eye.x, hit.y + 0.5 - eye.y, hit.z + 0.5 - eye.z) - 0.5 : 99;
+      const held = this.inv.slots[this.selected], hi = held && ITEMS[held.item].dmg ? ITEMS[held.item] : null;
+      if (pt && pt.dist < bd && (!mt || pt.dist < mt.dist)) {
+        attacking = true;
+        if (this.attackCd <= 0) {
+          this.attackCd = 0.5; this.hand.hit(); sfx.break();
+          if (this.net.pvp && pt.peer.pvp) { this.net.sendHit(pt.peer.id, hi ? hi.dmg : 1.5); if (hi) this.inv.damage(this.selected, 1); }
+          else this.toast(this.net.pvp ? '对方没有开对战' : '现在是合作模式,不能攻击队友 (暂停菜单里可以开对战)', 1800);
+        }
+      } else if (mt && mt.dist < bd) {
+        attacking = true;
+        if (this.attackCd <= 0) {
+          this.attackCd = 0.5;
+          this.mobs.hit(mt.mob, hi ? hi.dmg : 1.5, p.pos); sfx.break();
+          if (hi) this.inv.damage(this.selected, 1);
+        }
+      }
+    }
     // 挖掘
     const wrap = $('break-wrap'), bar = $('break-bar');
-    if (this.mouse.left && hit) {
+    if (this.mouse.left && hit && !attacking) {
       const same = this.mining && this.mining.x === hit.x && this.mining.y === hit.y && this.mining.z === hit.z;
       if (!same) this.mining = { x: hit.x, y: hit.y, z: hit.z, t: 0 };
       const def = BLOCKS[hit.id];
@@ -499,7 +644,7 @@ class Game {
       const harvest = Math.max(tier, 1) >= def.need;   // 徒手相当于 1 级: 石头、煤矿等不用镐也能拿到
       const mult = match ? [1, 2, 3.5, 6][tier] : 1;
       const slow = !match && def.need >= 1 ? 1.5 : 1;  // 该用工具却徒手: 慢一些
-      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.7 : 1.8) * slow) / mult;
+      const need = def.hardness === Infinity ? Infinity : (def.hardness * (harvest ? 0.32 : 0.8) * slow) / mult;   // 挖得快一倍多
       this.mining.t += dt;
       this._mineT = (this._mineT || 0) - dt;
       if (this._mineT <= 0) { this._mineT = 0.24; sfx.mine(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 3); }
@@ -520,9 +665,25 @@ class Game {
         this.mining = null; sfx.break(blockSound(def.key)); this.breakFX(hit.x, hit.y, hit.z, def.key, 26);
       }
     } else { this.mining = null; wrap.style.display = 'none'; }
+    if (attacking) { this.mining = null; wrap.style.display = 'none'; }
+    if (this.mouse.left && (attacking || (hit && this.mining))) { if (this.hand.swing < 0.05) this.hand.hit(); }
 
     // 使用 / 放置
     this.placeCooldown -= dt;
+    // 手持 便携工作台 / 便携熔炉: 右键就能用,不用对着方块
+    if (this.mouse.right && this.placeCooldown <= 0) {
+      const hs = this.inv.slots[this.selected], sneakP = p.keys.ShiftLeft || p.keys.ShiftRight;
+      if (hs && ITEMS[hs.item].food && this.health < 20) {
+        this.mouse.right = false; this.placeCooldown = 0.5;
+        this.health = Math.min(20, this.health + ITEMS[hs.item].food); this.inv.takeFrom(this.selected, 1); this.toast('🍖 好吃!生命恢复了'); sfx.beep(); return;
+      }
+      if (hs && ITEMS[hs.item].portable && !sneakP) {
+        this.mouse.right = false; this.placeCooldown = 0.3;
+        if (ITEMS[hs.item].portable === 'table') this.openUI('table');
+        else { if (!this.furnaces.has('portable')) this.furnaces.set('portable', new Furnace()); this.openUI('furnace', 'portable'); }
+        return;
+      }
+    }
     if (this.mouse.right && hit && this.placeCooldown <= 0) {
       this.placeCooldown = 0.22;
       const key = BLOCKS[hit.id].key;
@@ -537,6 +698,7 @@ class Game {
         }
         return;
       }
+      if (!sneak && key === 'pad') { this.mouse.right = false; this.openAssembly(); return; }
       if (!sneak && key === 'cockpit') { this.mouse.right = false; this.openLaunch(hit); return; }
       const slot = this.inv.slots[this.selected];
       if (slot && ITEMS[slot.item].block !== undefined) {
@@ -570,7 +732,21 @@ class Game {
       [R.chk.cockpit, s.cockpits >= 1], [R.chk.engine, s.onPad], [`推力足够 (${this.planet.name}重力 ×${gm},每台引擎能推 ${(THRUST_PER_ENGINE / gm).toFixed(1)} 块)`, thrustOK],
       [R.chk.tank, s.tanks >= 1], [R.chk.oxy, s.oxy >= 1], [`${R.chk.fuel} (${need})`, this.rocketFuel >= need],
     ];
+    // 你自己的装备: 去没有空气的星球必须穿宇航服,不然马上窒息
+    const destId = this.pendingTarget && this.pendingTarget !== this.planetId ? this.pendingTarget : (this.planetId === 'earth' ? 'moon' : 'earth');
+    const dp = PLANETS[destId], haveCnt = (k) => this.inv.count(k);
+    const suitKind = destId === 'venus' ? 'heatsuit' : (dp.cold ? 'coldsuit' : 'spacesuit');
+    const hasSuit = !dp.oxygen ? (suitKind === 'spacesuit' ? haveCnt('spacesuit') + haveCnt('heatsuit') + haveCnt('coldsuit') > 0 : haveCnt(suitKind) > 0) : true;
+    const cans = haveCnt('canister');
+    const gear = [];
+    if (!dp.oxygen) {
+      gear.push([`带上${itemName(suitKind)} (${dp.name}没有空气,<b>没有就会马上窒息</b>)`, hasSuit]);
+      chk.push([`你自己: 有${itemName(suitKind)}`, hasSuit]);
+    }
     const ready = chk.every((c) => c[1]);
+    const gearHTML = dp.oxygen ? '' : `<div class="gear"><b>🧑‍🚀 出发去${dp.name}前,你自己要准备:</b>
+      <div class="${hasSuit ? 'ok' : 'bad'}">${hasSuit ? '✔' : '✘'} ${itemName(suitKind)} ${hasSuit ? '' : `— <b>必须有才能发射</b>。怎么做: 按 E 打开背包 → 配方书 → 点“${itemName(suitKind)}” → 自动放入 (${{ spacesuit: '金属板×4 + 玻璃×1 + 铜线×2,在工作台合成', heatsuit: '陶瓷片×4 + 宇航服 + 金属板,工作台合成', coldsuit: '宇航服 + 硫磺×2 + 金属板×2 + 煤炭,工作台合成' }[suitKind]})`}</div>
+      <div class="${cans >= 2 ? 'ok' : 'warn'}">${cans >= 2 ? '✔' : '⚠'} 氧气瓶 ${cans} 个 ${cans >= 2 ? '' : '— 建议至少带 2 个 (宇航服里的氧气大约 2.5 分钟,没了会自动换瓶)。做法: 金属板×2 + 玻璃 → 2 个空瓶;空瓶 + 4 片树叶 → 氧气瓶 (在地球上)'}</div></div>`;
     const dests = Object.values(BODIES).filter((b) => b.planet && b.planet !== this.planetId);
     const done = ORDER.filter((q) => this.stats.keys && this.stats.keys[q]).map((q) => PLANETS[q].name);
     const haveFuel = this.inv.count('rocket_fuel');
@@ -581,7 +757,7 @@ class Game {
       <div class="fuelbar"><i style="width:${s.capacity ? (this.rocketFuel / s.capacity) * 100 : 0}%"></i></div>
       <div class="btnrow"><button id="lc-load" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.load} (+${FUEL_PER_ITEM})</button>
         <button id="lc-all" ${s.tanks && haveFuel && this.rocketFuel < s.capacity ? '' : 'disabled'}>${R.loadAll}</button><span style="align-self:center">${itemName('rocket_fuel')} ×${haveFuel}</span></div>
-      <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>
+      <div class="chk">${chk.map((c) => `<div class="${c[1] ? 'ok' : 'bad'}">${c[1] ? '✔' : '✘'} ${c[0]}</div>`).join('')}</div>${gearHTML}
       <div>${R.dest}:</div><div class="btnrow">${dests.map((b) => { const ok = this.isUnlocked(b.id); return `<button class="dst ${this.pendingTarget === b.id ? 'sel' : ''}" data-id="${b.id}" ${ok ? '' : 'disabled'} title="${ok ? '' : '需要先完成: ' + this.lockReason(b.id)}">${ok ? '' : '🔒 '}${b.name}${this.stats.keys && this.stats.keys[b.id] ? ' ✔' : ''}</button>`; }).join('')}</div>
       <div class="chk" style="font-size:13px;color:#444">已完成 (拿到★关键物品): ${done.join('、') || '无'} · 🔒 = 先完成前面的星球才能去 (按 H 看路线)</div>
       <div class="btnrow"><button id="lc-go" class="go" ${ready ? '' : 'disabled'}>${R.launch}</button><button id="lc-close">${R.close}</button></div></div>`;
@@ -627,7 +803,7 @@ class Game {
   spaceKey(e) {
     if (this.demo) return;
     const sp = this.space, sh = sp.ship; if (!sh || !sh.alive) return;
-    if (e.code === 'Tab') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 2; }
+    if (e.code === 'Tab' || e.code === 'F5') { e.preventDefault(); sp.camMode = (sp.camMode + 1) % 3; this.toast(['视角: 驾驶舱 (第一人称)', '视角: 第三人称', '视角: 俯视'][sp.camMode], 1500); }
     else if (e.code === 'KeyT') {
       if (!sp.target) { this.toast(S.target + ': ' + S.none); return; }
       if (sh.fuel <= 0) { this.toast(S.noFuel); return; }
@@ -673,6 +849,7 @@ class Game {
     this.toast(`${S.checkpointSaved}: ${this.planet.name}`);
   }
   afterArrive() {
+    this.setCockpit(false);
     $('hud').classList.remove('cinema', 'space'); $('space-hud').classList.add('hidden');
     this.restoreSky();
     this.player.setWorld(this.world);
@@ -682,7 +859,7 @@ class Game {
     this.mode = 'pause'; $('pause').classList.remove('hidden');
     this.lockPointer();
   }
-  onShipDeath(reason) { this.showDeath(S.dead[reason] || S.dead.hurt); }
+  onShipDeath(reason) { this.setCockpit(false);  this.showDeath(S.dead[reason] || S.dead.hurt); }
   showDeath(text) {
     sfx.die(); this.post.hurt = 0;
     this.mode = 'dead'; document.exitPointerLock(); this.mouse.left = this.mouse.right = false;
@@ -793,6 +970,101 @@ class Game {
     }
   }
 
+  // ---------- 自动组装: 收集齐材料,火箭自己造好 ----------
+  openAssembly() {
+    this.planSel = this.planSel || 'basic';
+    this.mode = 'ui'; this.mouse.left = this.mouse.right = false;
+    document.exitPointerLock();
+    this.renderAssembly();
+    $('assembly').classList.remove('hidden');
+  }
+  // 还缺什么: 去挖什么 / 去熔炉烧什么 (把铁锭等折算成要挖的原料,并考虑背包里已有的)
+  assemblyTodo(mats) {
+    const inv = (k) => this.inv.count(k);
+    const sandHere = { mars: 'mars_sand', moon: 'moon_dust', saturn: 'sat_sand' }[this.planetId] || 'sand';   // 这颗星球上能找到的沙
+    const out = { dig: [], smelt: [], done: [] }, SM = { iron_ingot: 'iron_ore', copper_ingot: 'copper_ore', glass: sandHere, ceramic: 'dirt' };
+    let smelts = 0;
+    for (const [k, n] of Object.entries(mats)) {
+      const lack = Math.max(0, n - inv(k));
+      if (!lack) { out.done.push(k); continue; }
+      if (SM[k]) {
+        const raw = SM[k], haveRaw = inv(raw), toSmelt = Math.min(haveRaw, lack), toDig = lack - toSmelt;
+        if (toSmelt) out.smelt.push([raw, k, toSmelt]);
+        if (toDig) out.dig.push([raw, toDig]);
+        smelts += lack;
+      } else out.dig.push([k, lack]);
+    }
+    if (smelts > 0) { const lackCoal = Math.max(0, Math.ceil(smelts / 8) - inv('coal')); if (lackCoal) out.dig.push(['coal', lackCoal]); }
+    return out;
+  }
+  digHint(k) {
+    if ((k === 'iron_ore' || k === 'copper_ore' || k === 'dirt') && this.planetId !== 'earth') return `⚠ <b>${this.planet.name}上没有${k === 'dirt' ? '泥土' : '铁和铜'}</b>,只有地球有 — 要回地球去找 (先在地球囤够再出发)`;
+    return { iron_ore: '铁矿石: 要<b>石镐</b>。在<b>地面下 3–4 格</b>的矿脉里 (一大片一大片,离出生点 17–23 格一定有一片。往下挖 3–4 格,没有就换个地方)',
+      copper_ore: '铜矿石: 要<b>石镐</b>。<b>地面下 3–4 格</b>的矿脉里 (同上)', cobble: '圆石: 挖任何<b>石头</b> (地面下第 3 格开始全是石头)',
+      sand: '沙子: 出生点周围 9–24 格有几片<b>浅黄色沙地</b> (地球上水边也有),铲子挖',
+      mars_sand: '红沙: <b>火星的整个地面就是红沙</b>,出生点脚下就是,铲子挖 (熔炉能烧成玻璃)',
+      moon_dust: '月尘: <b>月球的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', sat_sand: '金沙: <b>土星的整个地面</b>,铲子挖 (熔炉能烧成玻璃)', dirt: '泥土: 地表的棕色方块,铲子或徒手 (只有地球有)',
+      coal: '煤炭: 挖<b>煤矿石</b> (黑点),在<b>地面下 3–4 格</b>的矿脉里;也可以用木头当燃料'}[k] || '';
+  }
+  rocketOnPad() {
+    const pd = this.world.pad;
+    for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) for (let dy = 1; dy <= 14; dy++) if (ROCKET_KEYS.has(BLOCKS[this.world.get(pd.x + dx, pd.y + dy, pd.z + dz)].key)) return true;
+    return false;
+  }
+  renderAssembly() {
+    const plan = PLANS.find((q) => q.id === this.planSel) || PLANS[0], mats = materialsFor(plan);
+    const have = (k) => this.inv.count(k);
+    const ready = Object.entries(mats).every(([k, n]) => have(k) >= n);
+    const busy = !!this.assembly, onPad = this.rocketOnPad();
+    const gm = Math.max(1, this.planet.gravity);
+    const sandName = { mars: '红沙', moon: '月尘', saturn: '金沙' }[this.planetId] || '沙子';
+    const HOW = { iron_ingot: '熔炉烧 铁矿石', copper_ingot: '熔炉烧 铜矿石', cobble: '挖石头', glass: '熔炉烧 ' + sandName, ceramic: '熔炉烧 泥土' };
+    const rows = Object.entries(mats).map(([k, n]) => `<div class="ing ${have(k) >= n ? 'ok' : 'bad'}" data-hk="${k}"><img src="${itemIcon(k)}" alt=""> ${itemName(k)} <small style="opacity:.7">(${HOW[k]})</small> <span>${Math.min(have(k), 9999)} / ${n}</span></div>`).join('');
+    const todo = this.assemblyTodo(mats);
+    const todoHTML = ready ? '<div class="todo ok">✔ 材料都齐了!点下面的按钮。</div>' : `<div class="todo"><b>📋 你还要做这些:</b>
+      ${todo.dig.length ? `<div class="tg">⛏ <b>去挖 / 去找:</b></div>${todo.dig.map(([k, n]) => `<div class="tl">• <b>${itemName(k === 'iron_ore' ? 'iron_ore' : k)} ×${n}</b><br><span>${this.digHint(k)}</span></div>`).join('')}` : ''}
+      ${todo.smelt.length ? `<div class="tg">🔥 <b>去熔炉烧 (背包里已经有原料了):</b></div>${todo.smelt.map(([a, b2, n]) => `<div class="tl">• ${itemName(a)} ×${n} → ${itemName(b2)}</div>`).join('')}<div class="tl"><span>熔炉:8 块圆石围一圈。上格放原料,下格放煤炭/木头当燃料,约 4 秒烧好一个</span></div>` : ''}
+      ${todo.dig.length ? '<div class="tl"><span>挖到原料后,回来在这里再看一次清单。</span></div>' : ''}</div>`;
+    const missing = Object.entries(mats).filter(([k, n]) => have(k) < n).map(([k, n]) => `${itemName(k)} 还差 ${n - have(k)}`).join('、');
+    $('assembly').innerHTML = `<div class="panel"><h3>🚀 火箭自动组装<button class="hlink" data-help="build">❓ 怎么用</button></h3>
+      <p style="margin:0 0 8px;font-size:14px;color:#333">选一种火箭,<b>收集齐下面的材料</b>,点按钮,火箭就会<b>自己在发射台上造好</b> — 不用自己搭。</p>
+      <div class="btnrow">${PLANS.map((q) => `<button class="plan ${q.id === plan.id ? 'sel' : ''}" data-plan="${q.id}">${q.name}</button>`).join('')}</div>
+      <div style="margin:8px 0;font-size:14px"><b>${plan.name}</b> · ${plan.goes}<br><span style="color:#444">${plan.desc}</span></div>
+      <div class="stats"><span>引擎 ${plan.layout.filter((c) => c[3] === 'engine').length}</span><span>燃料箱 ${plan.layout.filter((c) => c[3] === 'fuel_tank').length}</span><span>氧气罐 ${plan.layout.filter((c) => c[3] === 'oxy_tank').length}</span><span>总块数 ${plan.layout.length}</span></div>
+      <div style="font-size:13px;color:#555;margin:2px 0 6px">最后要在背包里凑齐这些 (红色 = 还不够):</div><div class="matlist">${rows}</div>
+      <div class="btnrow"><button id="as-go" class="go" ${ready && !onPad && !busy ? '' : 'disabled'}>🔧 自动组装!</button><button id="as-close">关闭</button></div>
+      ${todoHTML}
+      <div class="todo" style="background:#e8f0ff;border-color:#5b7fcf">💡 <b>别忘了给自己准备装备:</b> 去月球、火星、金星这些<b>没有空气</b>的星球,必须有<b>宇航服</b> (金属板×4 + 玻璃×1 + 铜线×2) 和几个<b>氧气瓶</b>,不然一到就窒息。发射前控制台会检查。</div>
+      ${onPad ? '<div style="font-size:13px;color:#a02020;margin-top:6px">发射台上已经有一艘火箭了 (看着它按 L 打开控制台)。</div>' : ''}
+      ${busy ? '<div style="font-size:13px;color:#1c7a1c;margin-top:6px">正在组装中…</div>' : ''}
+      ${plan.layout.filter((c) => c[3] === 'engine').length * 6 < plan.layout.length * gm ? `<div style="font-size:13px;color:#a02020;margin-top:6px">⚠ 这艘火箭在${this.planet.name} (重力 ×${gm}) 上飞不起来,要选引擎更多的。</div>` : ''}
+      </div>`;
+    $('assembly').querySelectorAll('.plan').forEach((b) => (b.onclick = () => { this.planSel = b.dataset.plan; this.renderAssembly(); }));
+    $('assembly').querySelectorAll('[data-hk]').forEach((e) => (e.onclick = () => this.openHelp('blocks')));
+    $('as-close').onclick = () => this.closeUI();
+    $('as-go').onclick = () => this.doAssemble(plan, mats);
+  }
+  doAssemble(plan, mats) {
+    if (!Object.entries(mats).every(([k, n]) => this.inv.count(k) >= n) || this.rocketOnPad() || this.assembly) return;
+    for (const [k, n] of Object.entries(mats)) this.inv.remove(k, n);
+    const cells = [...plan.layout].sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[2] - b[2]);
+    this.assembly = { cells, i: 0, t: 0 };
+    this.stats.assembled = (this.stats.assembled || 0) + 1;
+    this.closeUI(); this.renderHotbar();
+    this.toast('🔧 开始组装火箭…', 3000);
+  }
+  tickAssembly(dt) {
+    const a = this.assembly; if (!a) return;
+    a.t += dt;
+    const pd = this.world.pad;
+    while (a.t > 0.16 && a.i < a.cells.length) {
+      a.t -= 0.16;
+      const [dx, dy, dz, key] = a.cells[a.i++];
+      this.world.set(pd.x + dx, pd.y + dy, pd.z + dz, B[key]); sfx.place();
+    }
+    if (a.i >= a.cells.length) { this.assembly = null; this.toast('✅ 火箭组装完成! 看着火箭按 L 打开控制台,加燃料后就能发射', 7000); sfx.beep(); this.save(); }
+  }
+
   // ---------- 快速试飞: 现成的火箭 ----------
   buildQuickRocket() {
     const w = this.world, pd = w.pad;
@@ -810,12 +1082,12 @@ class Game {
     put(0, 6, 0, 'heat_shield'); put(1, 6, 0, 'heat_shield'); put(-1, 6, 0, 'heat_shield'); put(0, 7, 0, 'cockpit');
     put(1, 2, 0, 'fin'); put(-1, 2, 0, 'fin');
     this.rocketFuel = 80; this.pendingTarget = 'mars';
-    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['canister', 6], ['rocket_fuel', 10],
+    const give = [['iron_pickaxe', 1], ['iron_axe', 1], ['iron_shovel', 1], ['spacesuit', 1], ['heatsuit', 1], ['coldsuit', 1], ['canister', 6], ['iron_sword', 1], ['steak', 4], ['rocket_fuel', 10],
       ['cobble', 64], ['planks', 64], ['table', 1], ['furnace', 1], ['coal', 16], ['iron_ingot', 16], ['glass', 16]];
     for (const [k, n] of give) this.inv.add(k, n);
     const p = this.player;
     p.pos.set(pd.x + 0.5 - 4, pd.y + 1.01, pd.z + 0.5); p.yaw = -Math.PI / 2; p.pitch = 0.3; p.vel.set(0, 0, 0);
-    this.grace = 3;
+    this.grace = 3; this.armor[0] = { item: 'iron_armor', count: 1, dur: 220 };
   }
 
   // ---------- 存档 ----------
@@ -825,18 +1097,19 @@ class Game {
     if (!['play', 'pause', 'ui'].includes(this.mode) || !this.player) return;
     try {
       const worlds = { ...this.pendingMods };
-      for (const [id, w] of Object.entries(this.worlds)) worlds[id] = w.modsToArray();
+      const sizes = { ...this.pendingSizes };
+      for (const [id, w] of Object.entries(this.worlds)) { worlds[id] = w.modsToArray(); sizes[id] = w.sizeX; }
       const f = [...this.furnaces.entries()].map(([k, v]) => [k, { inp: v.inp, fuel: v.fuel, out: v.out, burn: v.burn, burnMax: v.burnMax, prog: v.prog }]);
       const p = this.player;
       localStorage.setItem('rockets_save_v1', JSON.stringify({
         v: 1, planet: this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
         inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: this.rocketFuel, checkpoint: this.checkpoint,
-        pendingTarget: this.pendingTarget, furnaces: f, worlds, health: this.health,
+        pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0],
       }));
     } catch (e) { /* 存储空间不足时忽略 */ }
   }
   applySave(d) {
-    this.pendingMods = d.worlds || {};
+    this.pendingMods = d.worlds || {}; this.pendingSizes = d.sizes || Object.fromEntries(Object.keys(this.pendingMods).map((id) => [id, id === 'earth' ? 160 : 128]));   // 旧存档 (没记录尺寸): 当年地球 160、其他 128
     this.worlds = {}; // 丢弃已生成的世界,按存档重新生成
     this.inv.load(d.inv || []); this.selected = d.selected || 0;
     this.stats = { ...this.stats, ...(d.stats || {}) };
@@ -845,10 +1118,20 @@ class Game {
     for (const [k, v] of d.furnaces || []) { const f = new Furnace(); Object.assign(f, v); this.furnaces.set(k, f); }
     this.loadPlanet(d.planet || 'earth');
     if (d.pos) { this.player.pos.set(...d.pos); this.player.yaw = d.yaw || 0; this.player.pitch = d.pitch || 0; }
-    this.health = Math.max(4, d.health || 20); this.grace = 3;
+    this.health = Math.max(4, d.health || 20); this.grace = 3; this.armor[0] = d.armor || null;
     this.renderHotbar();
   }
 
+  itemName(k) { return itemName(k); }
+  armorPoints() { const a = this.armor[0]; return a ? (ITEMS[a.item].armor || 0) : 0; }
+  // 受到攻击 (怪物 / 其他玩家): 盔甲会减伤并磨损
+  damagePlayer(dmg, src = '怪物') {
+    if (this.god || this.grace > 0 || this.mode !== 'play') return;
+    const pts = this.armorPoints(), final = dmg * (1 - Math.min(0.6, pts * 0.045));
+    this.health -= final; this.lastHurt = 0; this.hurtFlash = Math.min(0.6, this.hurtFlash + 0.35); sfx.hurt();
+    const a = this.armor[0]; if (a && a.dur !== undefined && --a.dur <= 0) { this.armor[0] = null; this.toast('盔甲坏了!'); }
+    if (this.health <= 0) { this.health = 0; if (this.net) this.net.onDeath(); this.showDeath(`你被${src}杀死了…`); }
+  }
   // ---------- 生命值与环境危险 ----------
   updateVitals(dt) {
     const p = this.player, pl = this.planet, inv = this.inv;
@@ -913,11 +1196,18 @@ class Game {
     const box = $('quests'); if (!this.showQuests) { box.innerHTML = ''; return; }
     const list = QUESTS[this.planetId] || [];
     let first = true;
-    box.innerHTML = `<b>${Q.title} — ${this.planet.name}</b><span class="qk"> (Q)</span>` + list.map((q) => {
-      const d = q.done(this.stats);
-      const cls = d ? 'done' : first ? 'cur' : ''; if (!d) first = false;
-      return `<div class="${cls}">${d ? '☑' : '☐'} ${q.text}</div>`;
-    }).join('');
+    let todoLine = '';
+    try {
+      if (this.world && this.world.pad && !this.demo && this.stats.launched < 1 && !this.rocketOnPad() && (this.planetId === 'earth' || this.stats.assembled !== undefined)) {
+        const plan = PLANS.find((q) => q.id === (this.planSel || 'basic')) || PLANS[0], td = this.assemblyTodo(materialsFor(plan));
+        todoLine = td.dig.length || td.smelt.length
+          ? `<div class="qtodo">🚀 <b>自动组装${plan.name}还差:</b> ${[...td.dig.map(([k, n]) => itemName(k) + '×' + n), ...td.smelt.map(([a, b2, n]) => '烧' + itemName(b2) + '×' + n)].join('、')}<br><span style="opacity:.7">(对发射台右键 查看详细清单)</span></div>`
+          : `<div class="qtodo">🚀 材料齐了!对发射台右键 → 自动组装</div>`;
+      }
+    } catch (e) { /* 忽略 */ }
+    const doneN = list.filter((q) => q.done(this.stats)).length;
+    const todo = list.filter((q) => !q.done(this.stats)).slice(0, 4);     // 只显示接下来的 4 个任务,不会占满屏幕
+    box.innerHTML = `<b>${Q.title} — ${this.planet.name}</b><span class=\"qk\"> (Q) 已完成 ${doneN}/${list.length}</span>` + todo.map((q, i) => `<div class=\"${i === 0 ? 'cur' : ''}\">☐ ${q.text}</div>`).join('') + (doneN === list.length ? '<div class=\"done\">☑ 这颗星球的任务都完成了!</div>' : '') + todoLine;
   }
 
   // 脚步声、起跳 / 落地 / 入水声,水下滤波
@@ -990,6 +1280,10 @@ class Game {
   // ---------- 主循环 ----------
   frame() {
     const dt = Math.min(this.clock.getDelta(), 0.1);
+    this.tickAssembly(dt);
+    if (this.net) this.net.update(dt);
+    if (this.touchCtl) this.touchCtl.update();
+    if (['space', 'ascent', 'descent', 'demowait'].includes(this.mode) && this.hand) this.hand.root.visible = false;
     if (this.helpOpen || this.menuOpen) {
       const sp = this.mode === 'space';
       this.drawScene(sp ? this.space.scene : this.scene, sp ? this.space.camera : this.camera, 0.016);
@@ -1002,6 +1296,9 @@ class Game {
       this.post.blur = 0; this.post.hurt = 0;
       this._hudT += dt; if (this._hudT > 0.1) { this._hudT = 0; this.updateSpaceHUD(); }
       this.space.drawMap();
+      { const sp = this.space, sh = sp.ship, cp = !this.demo && sp.camMode === 0 && sh && sh.alive;
+        if (cp !== !!this.cockpitOn) this.setCockpit(cp);
+        if (cp) { const info = sp.info(); this.setCockpitHud({ items: [['速度', (sh.vel.length() * 36).toFixed(0) + ' km/h'], ['燃料', sh.fuel.toFixed(0) + ' / ' + sh.capacity, sh.fuel < 6], ['机体温度', sh.heat.toFixed(0) + ' %', sh.heat > 60], [info.tb ? info.tb.name : '目标', info.tb ? Math.max(0, info.dist).toFixed(0) + ' m' : '未选择']], power: sh.thrust, shake: sh.thrust * 0.4 }); } }
       this.drawScene(this.space.scene, this.space.camera, dt);
       return;
     }
@@ -1033,6 +1330,7 @@ class Game {
       this.updateVitals(dt);
       this.handleInteraction(dt);
       this.post.hurt = Math.min(1, this.hurtFlash * 1.6);
+      if (this.mobs && !this.demo) this.mobs.update(dt);
     }
     this.watchFps(dt);
     this._vT = (this._vT || 0) + dt;
@@ -1045,6 +1343,7 @@ class Game {
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
     if (this.mode === 'play') this.cameraFeel(dt);
+    { const hs = this.inv.slots[this.selected]; this.hand.update(dt, hs ? hs.item : null, this.third === 0 && ['play', 'pause', 'ui'].includes(this.mode) && !this.cockpitOn, Math.hypot(this.player.vel.x, this.player.vel.z) > 1 && this.player.onGround); }
     this.model.root.visible = this.third > 0;
     if (this.third > 0) {
       const pl = this.player;

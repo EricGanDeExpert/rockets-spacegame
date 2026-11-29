@@ -196,6 +196,17 @@ button.big.demo:hover { background: #ea6540; }
 #menu { padding-top: 24px; padding-bottom: 24px; }
 @media (max-height: 760px) { #menu h1 { font-size: 44px; } #menu p { margin-bottom: 14px; } #controls { display: none; } button.big { padding: 10px 34px; font-size: 19px; } }
 
+/* ---- 驾驶舱 (第一人称) ---- */
+#cockpit { position: fixed; inset: 0; z-index: 9; pointer-events: none; overflow: hidden; }
+#cp-frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+#cp-glow { position: absolute; left: -10%; right: -10%; bottom: -20%; height: 70%; background: radial-gradient(ellipse at 50% 100%, rgba(255,150,40,.85), rgba(255,90,20,.35) 40%, rgba(255,60,0,0) 70%); opacity: 0; mix-blend-mode: screen; }
+#cp-dash { position: absolute; left: 12%; right: 12%; bottom: 2.2%; height: 17%; display: flex; gap: 2%; align-items: stretch; justify-content: center; }
+#cp-dash .gg { flex: 1; max-width: 22%; background: linear-gradient(#0c1119, #141c2a); border: 2px solid #56688a; border-radius: 6px; padding: 5px 8px; font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace; color: #9fe8ff; display: flex; flex-direction: column; justify-content: center; text-shadow: 0 0 8px #3ad; }
+#cp-dash .gg small { font-size: clamp(9px, 1.1vw, 13px); color: #7a93b5; text-shadow: none; letter-spacing: 1px; }
+#cp-dash .gg b { font-size: clamp(16px, 2.4vw, 30px); font-weight: 600; }
+#cp-dash .gg.warn b { color: #ff7a5a; text-shadow: 0 0 10px #f52; }
+#hud.cinema #quests, #hud.cinema #guide, #hud.cinema #help-btn { display: none; }
+
 /* ---- 暂停菜单 ---- */
 #pause { cursor: default; font-size: 18px; }
 #pause h2 { font-size: 40px; margin: 0 0 14px; text-shadow: 0 3px 0 #000a; }
@@ -383,3 +394,107 @@ kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px; f
 #space-hud .keys { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 94vw; padding: 8px 18px; font-size: 12px; color: var(--dim); opacity: 1; white-space: normal; }
 #space-hud .keys span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
 @media (max-width: 760px) { #space-hud { width: 240px; } .sh-speed b { font-size: 32px; } }
+
+/* ---- 火箭自动组装 ---- */
+#assembly { position: fixed; inset: 0; z-index: 16; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; overflow: auto; padding: 10px; }
+#assembly .panel { min-width: 460px; max-width: 94vw; max-height: 94vh; overflow-y: auto; }
+#assembly .btnrow { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+#assembly button { font: inherit; font-size: 16px; padding: 8px 16px; cursor: pointer; border: 2px solid #222; background: #8b8b8b; color: #111; }
+#assembly button:hover:not(:disabled) { background: #a9a9a9; }
+#assembly button:disabled { opacity: .45; cursor: not-allowed; }
+#assembly button.go { background: #d9532f; color: #fff; font-weight: bold; }
+#assembly button.plan.sel { background: #6fe06f; }
+#assembly .stats { display: grid; grid-template-columns: repeat(4, auto); gap: 4px 16px; font-size: 14px; justify-content: start; }
+#assembly .matlist { background: #0000000d; padding: 6px 10px; }
+#assembly .ing { cursor: pointer; }
+
+#assembly .todo { background: #fff8d8; border: 2px solid #c9a227; padding: 8px 12px; margin-top: 8px; font-size: 14px; line-height: 1.55; color: #222; }
+#assembly .todo.ok { background: #dff5df; border-color: #4a9a4a; }
+#assembly .todo .tg { margin-top: 6px; }
+#assembly .todo .tl { margin-left: 8px; }
+#assembly .todo .tl span { color: #555; font-size: 13px; }
+.qtodo { margin-top: 6px; padding-top: 6px; border-top: 1px solid #fff4; color: #ffe27a; font-size: 14px; }
+
+#launch .gear { margin-top: 8px; padding: 8px 10px; background: #fff3d6; border: 2px solid #c9a227; font-size: 14px; line-height: 1.55; color: #222; }
+#launch .gear .ok { color: #1c7a1c; } #launch .gear .bad { color: #b02020; } #launch .gear .warn { color: #a66a00; }
+
+.armbox { display: flex; flex-direction: column; align-items: center; gap: 2px; margin-right: 10px; }
+.armbox small { font-size: 12px; color: #444; }
+
+#cp-hint { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 13px; color: #9fb4d4; background: #0009; padding: 2px 12px; border: 1px solid #56688a66; }
+
+/* ---- 联机 ---- */
+button.big.mpb { background: #2d6fb3; border-color: #173f6b; box-shadow: inset 0 -5px 0 #20578f, inset 0 3px 0 #5fa0e0; }
+button.big.mpb:hover { background: #3c82c8; }
+.mpform { display: flex; flex-direction: column; gap: 10px; text-align: left; width: min(520px, 92vw); margin-bottom: 14px; font-size: 16px; }
+.mpform label { display: flex; align-items: center; gap: 10px; }
+.mpform label > input, .mpform label > select { flex: 1; font: inherit; padding: 7px 10px; background: #0b1020; color: #fff; border: 2px solid #ffffff44; min-width: 0; }
+.mpform details { background: #0003; padding: 6px 10px; } .mpform details label { margin-top: 6px; }
+#mp-msg { min-height: 22px; color: #ffb36a; font-size: 14px; }
+#mp-badge { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #000a; border: 1px solid #fff4; padding: 3px 14px; font-size: 14px; white-space: nowrap; }
+#hud.cinema #mp-badge, #hud.demo #mp-badge { display: none; }
+#chat { position: fixed; left: 12px; bottom: 90px; width: min(420px, 60vw); z-index: 11; pointer-events: none; }
+#chatlog { display: flex; flex-direction: column; gap: 2px; font-size: 15px; text-shadow: 0 1px 3px #000; }
+#chatlog div { background: #0007; padding: 2px 8px; animation: chatfade 14s forwards; }
+#chatlog div.sys { color: #ffe27a; }
+#chat.open #chatlog div { animation: none; opacity: 1; }
+@keyframes chatfade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+#chatbox { pointer-events: auto; width: 100%; margin-top: 4px; font: inherit; font-size: 15px; padding: 6px 10px; background: #000c; color: #fff; border: 2px solid #fff6; }
+#p-players { margin-top: 12px; font-size: 14px; opacity: .9; line-height: 1.6; }
+#hud.cinema #chat, #hud.space #chat { display: block; }
+
+/* ============ 手机 / 触屏 ============ */
+#touch { display: none; }
+body.touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+body.touch #touch { display: block; position: fixed; inset: 0; z-index: 12; pointer-events: none; }
+body.touch #touch > * { pointer-events: none; }
+#touch #tz-stick, #touch #tz-look { position: absolute; top: 0; bottom: 0; display: none; }
+#touch #tz-stick { left: 0; width: 45%; } #touch #tz-look { right: 0; width: 55%; }
+#touch[data-mode="ground"] #tz-stick, #touch[data-mode="ground"] #tz-look { display: block; pointer-events: auto; }
+#touch #st-base { position: fixed; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; background: #fff2; border: 2px solid #fff6; display: none; }
+#touch #st-base.show { display: block; }
+#touch #st-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%; background: #fffa; transform: translate(-50%,-50%); }
+#touch button { font: inherit; color: #fff; background: #0007; border: 2px solid #fff7; border-radius: 12px; pointer-events: auto; touch-action: none; }
+#touch button.down, #touch button.on { background: #ffd34acc; color: #111; }
+#touch #tc-ground, #touch #tc-space, #touch #tc-menu { display: none; }
+#touch[data-mode="ground"] #tc-ground, #touch[data-mode="space"] #tc-space { display: block; }
+#touch:not([data-mode="off"]) #tc-menu { display: flex; }
+#touch #tc-menu { position: absolute; right: calc(8px + env(safe-area-inset-right)); top: 8px; gap: 6px; }
+#touch #tc-menu button { width: 42px; height: 42px; font-size: 20px; padding: 0; }
+#touch #tc-menu button#tm-rm { display: none; width: auto; padding: 0 8px; font-size: 14px; }
+#touch[data-mode="ui"] #tm-rm { display: block; }
+#touch #tm-chat { display: none; } #touch.net #tm-chat { display: block; }
+#touch #tc-ground .tb { position: absolute; width: 62px; height: 62px; font-size: 26px; border-radius: 50%; padding: 0; }
+#touch #tc-ground .tb.big { right: calc(22px + env(safe-area-inset-right)); bottom: 70px; width: 84px; height: 84px; font-size: 36px; background: #d9532f99; }
+#touch #tb-use { right: calc(120px + env(safe-area-inset-right)); bottom: 52px; }
+#touch #tb-jump { right: calc(38px + env(safe-area-inset-right)); bottom: 170px; }
+#touch #tb-run { right: calc(120px + env(safe-area-inset-right)); bottom: 126px; width: 46px !important; height: 46px !important; font-size: 20px !important; }
+#touch #tc-space .sp-l, #touch #tc-space .sp-r { position: absolute; bottom: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+#touch #tc-space .sp-l { left: calc(14px + env(safe-area-inset-left)); }
+#touch #tc-space .sp-r { right: calc(14px + env(safe-area-inset-right)); max-width: 300px; justify-content: flex-end; }
+#touch #tc-space button { min-width: 64px; height: 52px; font-size: 16px; padding: 0 10px; }
+/* 界面适配 */
+body.touch #help-btn, body.touch #controls-wrap { display: none; }
+body.touch #hotbar { bottom: calc(6px + env(safe-area-inset-bottom)); pointer-events: auto; transform: translateX(-50%) scale(.82); transform-origin: bottom center; }
+body.touch #minimap { width: 120px; height: 120px; right: 8px; top: 58px; }
+body.touch #hud #info { top: 184px; right: 8px; font-size: 12px; }
+body.touch #quests { max-width: 200px; font-size: 12px; top: 8px; left: 8px; }
+body.touch #guide { font-size: 13px; padding: 4px 10px; max-width: 60vw; top: 6px; }
+body.touch #caption { font-size: 20px; bottom: 90px; }
+body.touch #screen, body.touch #launch, body.touch #assembly { overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; align-items: flex-start; }
+body.touch #screen { flex-direction: column; justify-content: flex-start; padding: 56px 8px 8px; }
+body.touch #launch .panel, body.touch #assembly .panel { min-width: 0; max-width: 96vw; margin: 50px auto 10px; max-height: none; }
+body.touch #help-body, body.touch #help-nav { -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+body.touch #help .hbox { width: 100%; height: 100%; }
+body.touch #help-nav { width: 112px; } body.touch #help-nav button { font-size: 14px; padding: 8px 8px; }
+body.touch #help-body { padding: 12px 14px 20px; font-size: 14px; }
+body.touch #menu { overflow: auto; touch-action: pan-y; }
+body.touch #mp, body.touch #creator { overflow: auto; touch-action: pan-y; }
+@media (orientation: portrait) and (pointer: coarse) {
+  body.touch::after { content: "📱 请把手机横过来玩 (更好用)"; position: fixed; left: 0; right: 0; top: 0; z-index: 90; text-align: center; background: #ffd34a; color: #111; font-size: 14px; padding: 5px; pointer-events: none; }
+}
+@media (pointer: coarse) and (max-height: 480px) { body.touch #hotbar { transform: translateX(-50%) scale(.7); } body.touch #menu h1 { font-size: 34px; margin: 0; } body.touch #menu p { margin: 0 0 8px; font-size: 14px; } }
+body.touch #screen > *, body.touch #launch .panel, body.touch #assembly .panel { zoom: .62; }
+@media (orientation: landscape) { body.touch #screen { flex-direction: row; align-items: center; justify-content: center; padding: 8px; gap: 6px; } body.touch #launch .panel, body.touch #assembly .panel { margin: 8px auto; } }
+body.touch #hud #info { top: 184px; right: 110px; }
+body.touch #tc-ground { z-index: 1; }

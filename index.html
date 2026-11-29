@@ -2,7 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#000000" />
 <title>火箭太空探险</title>
 <link rel="stylesheet" href="./src/style.css" />
 </head>
@@ -20,6 +24,8 @@
   <div id="tgt"></div>
   <div id="guide"></div>
   <div id="caption"></div>
+  <div id="mp-badge" class="hidden"></div>
+  <div id="chat"><div id="chatlog"></div><input id="chatbox" class="hidden" maxlength="120" placeholder="输入消息,按 Enter 发送,Esc 取消" autocomplete="off"></div>
   <button id="demo-exit" class="hidden">✕ 退出演示</button>
   <button id="help-btn">❓ 手册 (H)</button>
   <canvas id="minimap" width="220" height="220"></canvas>
@@ -33,8 +39,20 @@
 <div id="fatal" class="hidden"></div>
 <div id="errbox" class="hidden"></div>
 <div id="help" class="hidden"><div class="hbox"><button id="help-x">✕</button><nav id="help-nav"></nav><div id="help-body"></div></div></div>
+<div id="cockpit" class="hidden">
+  <svg id="cp-frame" viewBox="0 0 1600 900" preserveAspectRatio="none">
+    <defs><linearGradient id="cpg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a0d14"/><stop offset="1" stop-color="#1c2535"/></linearGradient></defs>
+    <path fill="url(#cpg)" fill-rule="evenodd" d="M0 0H1600V900H0Z M330 100 L1270 100 L1390 600 L210 600 Z M50 170 L280 120 L195 590 L30 545 Z M1550 170 L1320 120 L1405 590 L1570 545 Z"/>
+    <path fill="none" stroke="#56688a" stroke-width="6" d="M330 100 L1270 100 L1390 600 L210 600 Z M50 170 L280 120 L195 590 L30 545 Z M1550 170 L1320 120 L1405 590 L1570 545 Z"/>
+    <path fill="none" stroke="#ffffff22" stroke-width="2" d="M250 140 L1350 140"/>
+  </svg>
+  <div id="cp-glow"></div>
+  <div id="cp-hint">F5 / Tab 切换视角</div>
+  <div id="cp-dash"></div>
+</div>
 <div id="hurt"></div>
 <div id="launch" class="hidden"></div>
+<div id="assembly" class="hidden"></div>
 <div id="death" class="screen hidden"><h2 id="death-title"></h2><p id="death-sub"></p><button id="btn-respawn" class="big"></button></div>
 
 <div id="screen" class="hidden"></div>
@@ -46,9 +64,22 @@
   <button id="btn-start" class="big"></button>
   <button id="btn-demo" class="big demo"></button>
   <button id="btn-help" class="big alt">📖 玩法手册</button>
+  <button id="btn-mp" class="big mpb">🌐 联机游戏 (和朋友一起)</button>
   <button id="btn-quick" class="big alt"></button>
   <button id="btn-character" class="big alt">自定义角色</button>
   <ul id="controls"></ul>
+</div>
+<div id="mp" class="screen hidden">
+  <h2>🌐 联机游戏</h2>
+  <div class="mpform">
+    <label>昵称 <input id="mp-name" maxlength="12" autocomplete="off"></label>
+    <label>房间号 <input id="mp-room" maxlength="8" placeholder="和朋友约好同一个,比如 ABCD" autocomplete="off"> <button id="mp-rand" class="sm" type="button">随机</button></label>
+    <label>模式 <select id="mp-mode"><option value="coop">合作 — 队友,不能互相伤害,一起探索</option><option value="pvp">对战 — 可以互相攻击 (生存对战)</option></select></label>
+    <label>服务器 <select id="mp-kind"><option value="online">在线 — 可以和远处的朋友一起玩</option><option value="local">本机测试 — 同一个浏览器开两个窗口</option></select></label>
+    <details id="mp-adv"><summary>高级: 自己填写联机服务器地址</summary><label>地址 <input id="mp-url" placeholder="https://你的服务器 (留空 = 当前网址)" autocomplete="off"></label><input id="mp-key" type="hidden"></details>
+    <div id="mp-msg"></div>
+  </div>
+  <div><button id="mp-join" class="big">进入房间</button><button id="mp-back" class="big alt">返回</button></div>
 </div>
 <div id="creator" class="screen hidden">
   <h2>自定义角色</h2>
@@ -73,7 +104,9 @@
   <button id="p-help" class="big alt">📖 玩法手册</button>
   <div class="row2"><button id="p-quality" class="big alt sm2">🎞 画质: 高</button><button id="p-music" class="big alt sm2">🎵 音乐: 开</button></div>
   <button id="p-menu" class="big alt">🏠 保存并回到主菜单</button>
+  <button id="p-pvp" class="big alt hidden">⚔ 对战: 关</button>
   <button id="p-new" class="big demo">🌍 新建世界</button>
+  <div id="p-players"></div>
   <div class="sub">按 Esc 也可以继续 · 此时鼠标是自由的,可以点按钮</div>
 </div>
 

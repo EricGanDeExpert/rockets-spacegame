@@ -4,6 +4,27 @@ import { BLOCKS, blockIcon } from './blocks.js';
 const PLAIN = {
   coal: { name: '煤炭', color: [40, 40, 44], shape: 'lump', fuel: 8 },
   stick: { name: '木棍', color: [150, 110, 60], shape: 'stick' },
+  // 武器
+  wood_sword: { name: '木剑', color: [165, 130, 75], shape: 'sword', tool: 'sword', dmg: 4, dur: 60 },
+  stone_sword: { name: '石剑', color: [125, 125, 125], shape: 'sword', tool: 'sword', dmg: 5, dur: 130 },
+  iron_sword: { name: '铁剑', color: [225, 225, 232], shape: 'sword', tool: 'sword', dmg: 6, dur: 250 },
+  he3_sword: { name: '氦光剑', color: [255, 210, 90], shape: 'sword', tool: 'sword', dmg: 8, dur: 300 },
+  venus_sword: { name: '火山晶剑', color: [255, 90, 50], shape: 'sword', tool: 'sword', dmg: 9, dur: 320 },
+  abyss_sword: { name: '深渊剑', color: [60, 220, 255], shape: 'sword', tool: 'sword', dmg: 11, dur: 360 },
+  star_sword: { name: '星辰之剑', color: [255, 255, 255], shape: 'sword', tool: 'sword', dmg: 14, dur: 600 },
+  // 盔甲 (放在背包里的“盔甲”格才生效)
+  leather_armor: { name: '皮革盔甲', color: [150, 100, 55], shape: 'armor', armor: 3, dur: 80 },
+  alien_armor: { name: '外星甲壳盔甲', color: [120, 140, 170], shape: 'armor', armor: 5, dur: 140 },
+  iron_armor: { name: '铁盔甲', color: [215, 215, 222], shape: 'armor', armor: 6, dur: 220 },
+  alloy_armor: { name: '合金盔甲', color: [150, 170, 215], shape: 'armor', armor: 8, dur: 320 },
+  star_armor: { name: '星辰盔甲', color: [255, 235, 160], shape: 'armor', armor: 12, dur: 600 },
+  // 材料 / 食物
+  leather: { name: '皮革', color: [150, 100, 55], shape: 'leather' },
+  raw_beef: { name: '生牛肉', color: [200, 80, 80], shape: 'meat' },
+  steak: { name: '牛排', color: [140, 80, 40], shape: 'meat', food: 8 },
+  alien_shell: { name: '外星甲壳', color: [120, 150, 190], shape: 'shell' },
+  portable_table: { name: '便携工作台', color: [168, 133, 79], shape: 'ptable', portable: 'table' },
+  portable_furnace: { name: '便携熔炉', color: [130, 130, 135], shape: 'pfurnace', portable: 'furnace' },
   iron_ingot: { name: '铁锭', color: [215, 215, 220], shape: 'ingot' },
   copper_ingot: { name: '铜锭', color: [214, 120, 70], shape: 'ingot' },
   metal_plate: { name: '金属板', color: [170, 178, 195], shape: 'plate' },
@@ -60,6 +81,13 @@ export function itemIcon(key) {
   switch (it.shape) {
     case 'gem': { const pts = [[8, 1], [13, 5], [13, 10], [8, 15], [3, 10], [3, 5]]; x.fillStyle = col(1); x.beginPath(); x.moveTo(...pts[0]); pts.slice(1).forEach((q) => x.lineTo(...q)); x.closePath(); x.fill();
       x.fillStyle = col(1.35); x.fillRect(6, 4, 3, 3); x.fillStyle = col(0.6); x.fillRect(8, 9, 4, 4); break; }
+    case 'sword': for (let i = 0; i < 10; i++) { px(3 + i, 12 - i); px(4 + i, 12 - i, 0.8); px(3 + i, 11 - i, 1.2); } rect(2, 11, 5, 2, 1, '#7a5230'); px(1, 14, 1, '#7a5230'); px(2, 13, 1, '#7a5230'); break;
+    case 'armor': rect(3, 2, 10, 12, 0.9); rect(1, 2, 3, 5, 0.8); rect(12, 2, 3, 5, 0.8); rect(6, 2, 4, 2, 0.5, '#222'); rect(3, 2, 10, 1, 1.25); rect(4, 8, 8, 1, 0.65); break;
+    case 'leather': rect(2, 3, 12, 10, 0.95); rect(3, 4, 4, 3, 1.15); rect(9, 8, 4, 4, 0.8); rect(2, 3, 12, 1, 1.2); break;
+    case 'meat': rect(3, 4, 10, 8, 1); rect(4, 5, 8, 3, 1.25); rect(11, 6, 3, 5, 0.8, '#e8e0d0'); break;
+    case 'shell': rect(3, 4, 10, 9, 0.9); rect(4, 3, 8, 2, 1.25); rect(6, 6, 4, 4, 0.6); rect(3, 12, 10, 1, 0.6); break;
+    case 'ptable': rect(2, 4, 12, 9, 0.9); rect(2, 4, 12, 2, 1.2); rect(3, 13, 2, 2, 0.7); rect(11, 13, 2, 2, 0.7); rect(5, 8, 6, 1, 0.6, '#222'); break;
+    case 'pfurnace': rect(2, 3, 12, 11, 0.85); rect(2, 3, 12, 1, 1.2); rect(4, 7, 8, 5, 1, '#1a1a1a'); rect(5, 10, 6, 2, 1, '#e8801e'); rect(6, 11, 4, 1, 1, '#ffd24a'); break;
     case 'stick': for (let i = 0; i < 12; i++) { px(2 + i, 13 - i); px(3 + i, 13 - i, 0.8); } break;
     case 'ingot': rect(2, 6, 12, 6, 0.8); rect(3, 5, 10, 2, 1.15); rect(2, 11, 12, 1, 0.6); break;
     case 'plate': rect(2, 3, 12, 10, 0.9); rect(2, 3, 12, 1, 1.2); rect(2, 12, 12, 1, 0.65); rect(4, 5, 2, 2, 1.15); rect(10, 9, 2, 2, 1.15); break;

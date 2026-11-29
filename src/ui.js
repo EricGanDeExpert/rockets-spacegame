@@ -80,6 +80,7 @@ export class UIManager {
     if (t === 'fin') return [this.furnace, 'inp'];
     if (t === 'ffuel') return [this.furnace, 'fuel'];
     if (t === 'fout') return [this.furnace, 'out'];
+    if (t === 'arm') return [this.game.armor, 0];
   }
   compatible(t, i) {
     if (t !== 'inv' && t !== 'craft') return false;
@@ -92,15 +93,16 @@ export class UIManager {
     const el = e.target.closest('.slot'); if (!el) return;
     e.preventDefault();
     const t = el.dataset.t, i = +el.dataset.i;
-    const right = e.button === 2;
+    const right = e.button === 2 || !!this.rightMode;
     // 手里有物品并点到可放入的格子: 先记为"拖拽",松开时决定是单击还是平分
     if (this.cursor && this.compatible(t, i)) {
-      this.drag = { button: e.button, slots: [{ t, i }] }; el.classList.add('drag'); return;
+      this.drag = { button: right ? 2 : e.button, slots: [{ t, i }] }; el.classList.add('drag'); return;
     }
     if (t === 'out') { if (e.shiftKey) this.craftAll(); else this.takeOutput(); }
     else if (t === 'fout') this.takeOnly(this.furnace, 'out');
     else {
       const [arr, k] = this.ref(t, i);
+      if (t === 'arm' && this.cursor && !ITEMS[this.cursor.item].armor) return;
       if (t === 'ffuel' && this.cursor && !ITEMS[this.cursor.item].fuel) return;
       if (t === 'fin' && this.cursor && !SMELT[this.cursor.item]) return;
       this.click(arr, k, right);
@@ -232,7 +234,12 @@ export class UIManager {
         const sm = Object.entries(SMELT).filter(([, v]) => v[0] === this.sel);
         if (sm.length) {
           detail += `<div class="note"><b>🔥 这个不是在工作台合成的,要在“熔炉”里烧。</b></div>`;
-          for (const [inp] of sm) {
+          // 只显示这颗星球上能找到的原料 (比如地球上烧玻璃只用沙子,红沙是火星的)
+          const ONLY = { mars_sand: 'mars', moon_dust: 'moon', sat_sand: 'saturn' }, here = this.game.planetId;
+          const usable = sm.filter(([inp]) => !ONLY[inp] || ONLY[inp] === here || this.inv.count(inp) > 0);
+          const others = sm.filter(([inp]) => !usable.some((u) => u[0] === inp)).map(([inp]) => itemName(inp));
+          if (others.length) detail += `<div class="note" style="opacity:.75">(${others.join('、')}在别的星球上才有,这里用不到)</div>`;
+          for (const [inp] of usable) {
             const have = this.inv.count(inp);
             detail += `<div class="recipe"><div class="ing ${have ? 'ok' : 'bad'}" data-book="${inp}"><img src="${itemIcon(inp)}" alt=""> 原料: ${itemName(inp)} <span>${have} 个</span></div>
               <div class="note"><b>怎么做:</b><br>① 8 块圆石围一圈 (中间空) 合成<b>熔炉</b>,放到地上<br>② 对着熔炉按<b>右键</b>打开<br>③ <b>上格</b>放 ${itemName(inp)}<br>④ <b>下格</b>放燃料 (煤炭 / 木头 / 木板)<br>⑤ 等约 4 秒,从<b>右边</b>格子拿走 ${itemName(this.sel)}</div></div>`;
@@ -276,7 +283,7 @@ export class UIManager {
     if (this.cw) {
       let g = '';
       for (let y = 0; y < this.cw; y++) { g += '<div class="row">'; for (let x = 0; x < this.cw; x++) g += this.slotHTML('craft', y * this.cw + x, this.grid[y * this.cw + x]); g += '</div>'; }
-      top = `<div class="craftbox"><div class="grid">${g}</div><div class="arrow">➜</div>${this.slotHTML('out', 0, this.out, 'big')}</div>`;
+      top = `<div class="craftbox"><div class="armbox"><small>盔甲</small>${this.slotHTML('arm', 0, this.game.armor[0])}<small>防御 ${this.game.armorPoints()}</small></div><div class="grid">${g}</div><div class="arrow">➜</div>${this.slotHTML('out', 0, this.out, 'big')}</div>`;
     } else if (f) {
       const flame = f.burnMax ? Math.max(0, f.burn / f.burnMax) : 0, prog = f.prog / SMELT_TIME;
       top = `<div class="craftbox furn"><div class="col">${this.slotHTML('fin', 0, f.inp)}<div class="flame"><i style="height:${flame * 100}%"></i></div>${this.slotHTML('ffuel', 0, f.fuel)}</div>

@@ -6,10 +6,13 @@
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "relay": "node server/relay.mjs",
+    "start": "node server/relay.mjs"
   },
   "dependencies": {
-    "three": "0.160.0"
+    "three": "0.160.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
     "vite": "5.4.11"

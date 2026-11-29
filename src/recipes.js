@@ -11,6 +11,16 @@ const tools = (mat, head) => [
 
 export const RECIPES = [
   L(['log'], 'planks', 4),
+  S([['planks'], ['planks'], ['stick']], 'wood_sword'), S([['cobble'], ['cobble'], ['stick']], 'stone_sword'), S([['iron_ingot'], ['iron_ingot'], ['stick']], 'iron_sword'),
+  S([['he3'], ['iron_ingot'], ['stick']], 'he3_sword'), S([['venus_core'], ['iron_ingot'], ['stick']], 'venus_sword'), S([['abyss_core'], ['iron_ingot'], ['stick']], 'abyss_sword'),
+  S([['he3', 'venus_core', 'abyss_core'], ['metal_hydrogen', 'iron_ingot', 'ura_diamond'], ['ring_crystal', 'stick', 'mars_relic']], 'star_sword'),
+  S([['leather', '', 'leather'], ['leather', 'leather', 'leather']], 'leather_armor'),
+  S([['alien_shell', '', 'alien_shell'], ['alien_shell', 'alien_shell', 'alien_shell']], 'alien_armor'),
+  S([['iron_ingot', '', 'iron_ingot'], ['iron_ingot', 'iron_ingot', 'iron_ingot'], ['iron_ingot', 'iron_ingot', 'iron_ingot']], 'iron_armor'),
+  S([['metal_plate', 'circuit', 'metal_plate'], ['metal_plate', 'metal_plate', 'metal_plate'], ['metal_plate', '', 'metal_plate']], 'alloy_armor'),
+  S([['he3', 'mars_relic', 'venus_core'], ['metal_hydrogen', 'alloy_armor', 'ring_crystal'], ['ura_diamond', 'abyss_core', 'iron_ingot']], 'star_armor'),
+  S([['planks', 'planks'], ['planks', 'stick']], 'portable_table'),
+  S([['cobble', 'cobble', 'cobble'], ['cobble', 'coal', 'cobble'], ['cobble', 'cobble', 'cobble']], 'portable_furnace'),
   S([['planks'], ['planks']], 'stick', 4),
   S([['planks', 'planks'], ['planks', 'planks']], 'table'),
   S([['cobble', 'cobble', 'cobble'], ['cobble', '', 'cobble'], ['cobble', 'cobble', 'cobble']], 'furnace'),
@@ -38,8 +48,8 @@ export const RECIPES = [
 
 // 熔炉配方: 输入 -> [输出, 数量]
 export const SMELT = {
-  iron_ore: ['iron_ingot', 1], copper_ore: ['copper_ingot', 1], sand: ['glass', 1], cobble: ['stone', 1],
-  dirt: ['ceramic', 1], mars_sand: ['glass', 1], log: ['coal', 1], coal: ['rocket_fuel', 1],
+  iron_ore: ['iron_ingot', 1], copper_ore: ['copper_ingot', 1], sand: ['glass', 1], moon_dust: ['glass', 1], sat_sand: ['glass', 1], cobble: ['stone', 1],
+  dirt: ['ceramic', 1], raw_beef: ['steak', 1], mars_sand: ['glass', 1], log: ['coal', 1], coal: ['rocket_fuel', 1],
 };
 export const SMELT_TIME = 4; // 秒 (缩短以便游玩)
 

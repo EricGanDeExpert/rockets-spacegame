@@ -301,7 +301,7 @@ export class Space {
       root, rocket, pos: new THREE.Vector2(bp.x + dir.x * (body.R + 6), bp.z + dir.z * (body.R + 6)), vel: new THREE.Vector2(dir.x * 2, dir.z * 2),
       heading: 0.4, fuel, capacity, oxy: oxySeconds, oxyMax: oxySeconds, shields, heat: 0, thrust: 1, alive: true, fromBody, len: box.max.y - box.min.y,
     };
-    this.target = null; this.ap = false; this.warp = 1; this.camMode = 0; this.msg = ''; this.fuelOut = false;
+    this.target = null; this.ap = false; this.warp = 1; this.camMode = 1; this.msg = ''; this.fuelOut = false;
     this.intro = 0; this.camInit = false; this.fire.clear(); this.glint.clear();
     root.position.set(this.ship.pos.x, 0, this.ship.pos.y); root.rotation.y = -this.ship.heading - Math.PI / 2;
   }
@@ -507,14 +507,21 @@ export class Space {
     if (this.demo) {
       const a = Math.sin(this.time * 0.25) * 1.1, g = new THREE.Vector3(Math.cos(sh.heading + a), 0, Math.sin(sh.heading + a));
       want = target.clone().addScaledVector(g, -(8 + len * 2.6)).add(new THREE.Vector3(0, 3 + len + Math.cos(this.time * 0.2) * 2, 0));
-    } else if (this.camMode === 0) {
-      // 起飞后: 先贴近机身侧后方慢慢拉开
+    } else if (this.camMode === 0) {          // 第一人称: 坐在驾驶舱里,朝飞船前进的方向看
+      cam.position.copy(target).add(new THREE.Vector3(0, 0.4, 0));
+      cam.up.set(0, 1, 0);
+      cam.lookAt(target.clone().addScaledVector(f, 200).add(new THREE.Vector3(0, 0.4, 0)));
+      this.roll = (this.roll || 0) + (-this.turnIn * 0.18 - (this.roll || 0)) * Math.min(1, 4 * dt);
+      cam.rotateZ(this.roll); cam.fov = 70 + Math.min(10, sh.vel.length() * 0.7); cam.updateProjectionMatrix();
+      sh.root.visible = false; this.camInit = false; return;
+    } else if (this.camMode === 1) {          // 第三人称: 起飞后先贴近机身再慢慢拉开
       const dist = (6 + len * 2.2) * (0.5 + 0.5 * ik), hgt = (2.6 + len * 0.9) * (0.7 + 0.3 * ik);
       const side = new THREE.Vector3(-f.z, 0, f.x).multiplyScalar((1 - ik) * len * 1.4);
       want = target.clone().addScaledVector(f, -dist).add(new THREE.Vector3(0, hgt, 0)).add(side);
     } else { want = target.clone().add(new THREE.Vector3(0, 220, 0.01)); look = target; }
+    sh.root.visible = true;
     if (!this.camInit) { this.camPos.copy(want); this.camInit = true; }
-    else this.camPos.lerp(want, this.camMode === 0 ? 1 - Math.exp(-dt * 4.5) : 1);
+    else this.camPos.lerp(want, this.camMode === 1 || this.demo ? 1 - Math.exp(-dt * 4.5) : 1);
     cam.position.copy(this.camPos);
     // 转弯时机身带一点侧倾
     this.roll += (this.turnIn * 0.1 - this.roll) * Math.min(1, dt * 3);

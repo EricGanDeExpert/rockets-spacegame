@@ -3,6 +3,7 @@ import { buildRocketMesh, setFlames, engineWorld } from './rocket.js';
 import { R } from './zh.js';
 import { sfx } from './audio.js';
 import { glowTexture, rand } from './fx.js';
+import { BLOCKS } from './blocks.js';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -25,6 +26,11 @@ export class Cinematic {
     g.scene.add(this.group);
     const box = this.group.userData.box;
     this.h = box.max.y - 1; this.cx = pad.x + (box.min.x + box.max.x) / 2; this.cz = pad.z + (box.min.z + box.max.z) / 2;
+    const ck = rel.find((r) => BLOCKS[r.id].key === 'cockpit') || rel.reduce((a, b) => (b.dy > a.dy ? b : a));
+    this.cockpit = { x: ck.dx + 0.5, y: ck.dy + 0.55, z: ck.dz + 0.5 };
+    this.yaw = g.player ? g.player.yaw : 0;
+    this.view = 1;                      // 1 = 第三人称电影镜头 (默认), 0 = 驾驶舱第一人称 (F5 / Tab 切换)
+    g.setCockpit(false);
     this.alt = kind === 'ascent' ? 0 : 130;
     this.group.position.set(pad.x, pad.y + this.alt, pad.z);
     this.theta = 0.9 + Math.random() * 0.3;
@@ -41,13 +47,21 @@ export class Cinematic {
     else { sfx.whoosh(); this.big(''); }
   }
   stop() {
-    const g = this.game;
+    const g = this.game, kindWas = !!this.kind;
     if (this.group) { g.scene.remove(this.group); this.group = null; }
     if (this._glow) { g.scene.remove(this._glow); this._glow.material.dispose(); this._glow = null; }
     this.kind = null; this.big(''); $('telemetry').classList.add('hidden');
+    if (kindWas) g.setCockpit(false);
+    g.camera.rotation.z = 0;
     if (g.camera.fov !== 75) { g.camera.fov = 75; g.camera.updateProjectionMatrix(); }
     if (g.post) { g.post.blur = 0; }
     g.sky.setSpace(0);
+  }
+  toggleView() {
+    this.view = 1 - this.view;
+    const g = this.game; g.setCockpit(this.view === 0);
+    g.camera.fov = 75; g.camera.rotation.z = 0; g.camera.updateProjectionMatrix();
+    g.toast(this.view === 0 ? '视角: 驾驶舱 (第一人称)' : '视角: 第三人称', 1500);
   }
   big(text) { const e = $('big-msg'); if (e.textContent !== text) { e.textContent = text; e.classList.remove('pop'); void e.offsetWidth; if (text) e.classList.add('pop'); } e.style.opacity = text ? 1 : 0; }
 
@@ -173,6 +187,24 @@ export class Cinematic {
 
     // ---------- 镜头 ----------
     const cam = g.camera;
+    if (this.view === 0) {            // 驾驶舱第一人称
+      const ck = this.cockpit, ph = this.kind === 'ascent' ? Math.max(0, this.t - T_LIFT) : 0, spd = Math.abs(this.vy);
+      const jx = (Math.random() - 0.5) * (shake * 0.7 + (power > 0.8 ? 0.035 : 0)), jy = (Math.random() - 0.5) * (shake * 0.7 + (power > 0.8 ? 0.035 : 0));
+      cam.position.set(pad.x + ck.x + jx, pad.y + this.alt + ck.y + jy, pad.z + ck.z);
+      let pitch;
+      if (this.kind === 'ascent') pitch = this.t < T_LIFT ? -0.16 : Math.min(0.5, -0.16 + ph * 0.1);
+      else pitch = Math.max(-0.55, -0.15 - Math.min(1, this.alt / 120) * 0.4);
+      cam.rotation.order = 'YXZ';
+      cam.rotation.set(pitch + (Math.random() - 0.5) * shake * 0.04, this.yaw, (Math.random() - 0.5) * (shake * 0.05) + Math.sin(this.t * 1.7) * 0.01);
+      cam.fov = 75 + Math.min(14, spd * 0.12); cam.updateProjectionMatrix();
+      g.post.blur = 0.03 * sstep(30, 190, this.speed);
+      const accel = this.kind === 'ascent' && this.t >= T_LIFT ? (2.0 + 2.4 * (this.t - T_LIFT)) / 9.8 + 1 : 1;
+      g.setCockpitHud({ alt: this.alt, spd, g: this.kind === 'ascent' ? (this.t < T_LIFT ? 1 : accel) : 1, power, t: this.kind === 'ascent' && this.t < T_LIFT ? T_LIFT - this.t : null, shake: shake + (power > 0.8 ? 0.035 : 0) });
+      sfx.rocketMix({ power, vac, alt: this.alt, speed: this.speed });
+      this.passingClouds(dt, this.alt, cam.position);
+      this.finish(dt);
+      return;
+    }
     const midY = pad.y + this.alt + 1 + this.h * 0.5;
     let target = new THREE.Vector3(this.cx, midY, this.cz), pos;
     if (this.kind === 'ascent') {
@@ -218,7 +250,11 @@ export class Cinematic {
     sfx.rocketMix({ power, vac, alt: this.alt, speed: this.speed });
     this.passingClouds(dt, this.alt, cam.position);
 
-    // 结束
+    this.finish(dt);
+  }
+  // 结束条件: 升到太空 / 落地
+  finish(dt) {
+    const g = this.game;
     if (this.kind === 'ascent') {
       if (this.alt > ALT_SPACE - 38 && !this.fading) { this.fading = true; g.fade(1); }
       if (this.alt > ALT_SPACE) g.enterSpace();
