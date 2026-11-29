@@ -9,7 +9,7 @@ from PIL import Image
 SP, OUT = sys.argv[1], sys.argv[2]
 NAME = os.environ.get('GAME_NAME', '火箭太空探险2')
 TEAM = [t.split('|') for t in sys.argv[3:]] or [['成员 1 姓名', '负责:讲解'], ['成员 2 姓名', '负责:演示'], ['成员 3 姓名', '负责:(待补充)']]
-DEEP = RGBColor(0x4F, 0x63, 0x8D); LIGHT = RGBColor(0x8B, 0xA4, 0xC8); YELLOW = RGBColor(0xE9, 0xC8, 0x43)   # 三主色: 深蓝 / 浅蓝 / 黄 (取自参考图)
+DEEP = RGBColor(0x4F, 0x63, 0x8D); LIGHT = RGBColor(0x8B, 0xA4, 0xC8); YELLOW = RGBColor(0xF1, 0xE0, 0x9A)   # 三主色: 深蓝 / 浅蓝 / 黄 (取自参考图)
 FONT = 'Microsoft YaHei'
 prs = Presentation(); prs.slide_width = Inches(13.333); prs.slide_height = Inches(7.5)
 TOTAL = 8; page = [0]
