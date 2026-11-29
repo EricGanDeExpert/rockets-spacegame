@@ -1151,10 +1151,17 @@ class Game {
       for (const [id, w] of Object.entries(this.worlds)) { worlds[id] = w.modsToArray(); sizes[id] = w.sizeX; }
       const f = [...this.furnaces.entries()].map(([k, v]) => [k, { inp: v.inp, fuel: v.fuel, out: v.out, burn: v.burn, burnMax: v.burnMax, prog: v.prog }]);
       const p = this.player, cp = this.checkpoint;
+      // 背包打开时,鼠标上拿着的、合成格里放着的物品也要算进去 (否则此时刷新会丢)
+      let slots = this.inv.slots;
+      if (this.ui && this.ui.open) {
+        const tmp = new Inventory(this.inv.slots.length); tmp.load(this.inv.slots);
+        for (const sl of [...(this.ui.grid || []), this.ui.cursor]) if (sl) tmp.add(sl.item, sl.count, sl.dur);
+        slots = tmp.slots;
+      }
       const fly = flying && cp && cp.rel;
       const data = {
         v: 2, planet: fly ? cp.planet : this.planetId, pos: [p.pos.x, p.pos.y, p.pos.z], yaw: p.yaw, pitch: p.pitch,
-        inv: this.inv.slots, selected: this.selected, stats: this.stats, rocketFuel: fly ? cp.fuel : this.rocketFuel, checkpoint: cp,
+        inv: slots, selected: this.selected, stats: this.stats, rocketFuel: fly ? cp.fuel : this.rocketFuel, checkpoint: cp,
         pendingTarget: this.pendingTarget, furnaces: f, worlds, sizes, health: this.health, armor: this.armor[0], inFlight: !!fly,
       };
       localStorage.setItem(this.slotKey(this.slot), JSON.stringify(data));
