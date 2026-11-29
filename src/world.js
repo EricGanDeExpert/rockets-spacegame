@@ -97,7 +97,7 @@ export class World {
   }
 
   // 矿脉: 在地面下 3~4 格,成片出现 (约占 1/3 的面积)。站在一个地方往下挖 3-4 格,没有就换个地方
-  richLayer(blk, salt, frac = 0.34, scale = 13) {
+  richLayer(blk, salt, frac = 0.34, scale = 13, over = []) {
     // 先算出每一列的噪声值,取前 frac (约 1/3) 的区域作为矿脉,这样每种矿的多少是稳定的
     const vals = new Float32Array(this.sizeX * this.sizeZ);
     for (let x = 0; x < this.sizeX; x++) for (let z = 0; z < this.sizeZ; z++) vals[x + z * this.sizeX] = fbm(x / scale, z / scale, this.seed + salt * 131, 2);
@@ -108,15 +108,15 @@ export class World {
       const top = this.heights[x + z * this.sizeX];
       for (const d of [3, 4]) {
         const y = top - d; if (y < 2) continue;
-        if (this.get(x, y, z) !== this.baseStone) continue;
+        { const cur = this.get(x, y, z); if (cur !== this.baseStone && !over.includes(cur)) continue; }
         if (noise2(x * 3.7 + d * 11, z * 3.1 + salt, this.seed + 7) < 0.08) continue;    // 偶尔留一个空,看起来自然
         this.set(x, y, z, blk);
       }
     }
-    this.nearVein(blk, salt);
+    this.nearVein(blk, salt, over);
   }
   // 保证出生点附近 (17~23 格) 一定有一片这种矿脉,新手不用跑远
-  nearVein(blk, salt) {
+  nearVein(blk, salt, over = []) {
     const cx = this.sizeX / 2, cz = this.sizeZ / 2;
     const a = (salt * 2.399) % 6.2832, d = 17 + (salt % 3) * 3;
     const vx = Math.floor(cx + Math.cos(a) * d), vz = Math.floor(cz + Math.sin(a) * d);
@@ -124,7 +124,7 @@ export class World {
       if (Math.abs(x - (cx + 6)) < 6 && Math.abs(z - (cz - 2)) < 6) return;      // 别压到发射台
       const top = this.heights[x + z * this.sizeX];
       for (const dd of [3, 4]) {
-        const y = top - dd; if (y < 2 || this.get(x, y, z) !== this.baseStone) continue;
+        const y = top - dd; if (y < 2) continue; { const cur = this.get(x, y, z); if (cur !== this.baseStone && !over.includes(cur)) continue; }
         if (noise2(x * 3.7 + dd * 11, z * 3.1 + salt, this.seed + 9) < 0.06) continue;
         this.set(x, y, z, blk);
       }
@@ -248,7 +248,7 @@ export class World {
       else this.fill(x, z, h, [[B.grass, 1], [B.dirt, 2], [B.stone, Infinity]]);
       for (let y = h + 1; y <= sea; y++) this.set(x, y, z, B.water);
     }
-    this.richLayer(B.coal_ore, 1); this.richLayer(B.iron_ore, 2); this.richLayer(B.copper_ore, 3);
+    this.richLayer(B.coal_ore, 1); this.richLayer(B.iron_ore, 2); this.richLayer(B.copper_ore, 3, 0.34, 13, [B.coal_ore]);   // 铜可以盖掉煤,保证到处都找得到
     this.richLayer(B.ice, 10, 0.2);      // 地球上也有冰 (永冻层),不用专门跑去月球
     this.sandPatches(rnd);
     // 树
