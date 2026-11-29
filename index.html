@@ -73,7 +73,7 @@
     <label>房间号 <input id="mp-room" maxlength="8" placeholder="和朋友约好同一个,比如 ABCD" autocomplete="off"> <button id="mp-rand" class="sm" type="button">随机</button></label>
     <label>模式 <select id="mp-mode"><option value="coop">合作 — 队友,不能互相伤害,一起探索</option><option value="pvp">对战 — 可以互相攻击 (生存对战)</option></select></label>
     <label>服务器 <select id="mp-kind"><option value="online">在线 — 可以和远处的朋友一起玩</option><option value="local">本机测试 — 同一个浏览器开两个窗口</option></select></label>
-    <details id="mp-adv"><summary>高级: 自己填写在线服务器 (Supabase)</summary><label>URL <input id="mp-url" placeholder="https://xxxx.supabase.co" autocomplete="off"></label><label>Key <input id="mp-key" placeholder="anon / publishable key" autocomplete="off"></label></details>
+    <details id="mp-adv"><summary>高级: 自己填写联机服务器地址</summary><label>地址 <input id="mp-url" placeholder="https://你的服务器 (留空 = 当前网址)" autocomplete="off"></label><input id="mp-key" type="hidden"></details>
     <div id="mp-msg"></div>
   </div>
   <div><button id="mp-join" class="big">进入房间</button><button id="mp-back" class="big alt">返回</button></div>

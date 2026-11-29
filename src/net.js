@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PlayerModel, paintSkin, canvasFromImage } from './skin.js';
 import { PLANETS } from './planets.js';
-import { SUPABASE_URL, SUPABASE_KEY } from './netconfig.js';
+import { RELAY_URL } from './netconfig.js';
 
 const H = 64;
 const rid = () => Math.random().toString(36).slice(2, 8);
@@ -49,7 +49,7 @@ class Remote {
 export class Net {
   constructor(game, opts) {
     this.game = game; this.kind = opts.kind; this.room = opts.room.toUpperCase(); this.name = opts.name; this.pvp = !!opts.pvp;
-    this.url = opts.url || SUPABASE_URL; this.key = opts.key || SUPABASE_KEY;
+    this.url = opts.url || RELAY_URL();
     this.id = rid(); this.peers = new Map(); this.blockQ = []; this.applying = false; this.status = 'connecting'; this.syncTimers = {}; this.t = 0; this.tPos = 0; this.tBlk = 0; this.tHello = 0; this.lastAttacker = null;
     this.onChat = null; this.onStatus = null;
   }
@@ -57,27 +57,38 @@ export class Net {
     if (this.kind === 'local') {
       this.ch = new BroadcastChannel('rockets-' + this.room); this.ch.onmessage = (e) => this.onMsg(e.data); this.setStatus('online'); return;
     }
-    if (!this.url || !this.key) throw new Error('在线服务器还没有配置 (需要 Supabase 的 URL 和 key)');
-    const { createClient } = await import('@supabase/supabase-js');
-    this.client = createClient(this.url, this.key, { realtime: { params: { eventsPerSecond: 40 } } });
-    this.chan = this.client.channel('rockets:' + this.room, { config: { broadcast: { self: false, ack: false } } });
-    this.chan.on('broadcast', { event: 'm' }, ({ payload }) => this.onMsg(payload));
-    await new Promise((res, rej) => {
-      const to = setTimeout(() => rej(new Error('连接超时 (检查网络或服务器地址)')), 12000);
-      this.chan.subscribe((st) => { if (st === 'SUBSCRIBED') { clearTimeout(to); res(); } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { clearTimeout(to); rej(new Error('连接失败: ' + st)); } });
-    });
+    // 在线: WebSocket 连到中转服务器 (server/relay.mjs)
+    await this.openWS(false);
     this.setStatus('online');
+  }
+  openWS(reconnect) {
+    const u = this.url.replace(/^http/, 'ws').replace(/\/+$/, '') + '/ws?room=' + encodeURIComponent(this.room);
+    return new Promise((res, rej) => {
+      let done = false, ws;
+      try { ws = new WebSocket(u); } catch (e) { rej(new Error('服务器地址不对: ' + this.url)); return; }
+      const to = setTimeout(() => { if (!done) { done = true; try { ws.close(); } catch (e) { /* 忽略 */ } rej(new Error('连接超时 (检查网络或服务器地址)')); } }, 12000);
+      ws.onopen = () => { if (done) return; done = true; clearTimeout(to); this.ws = ws; if (reconnect) { this.setStatus('online'); this.announce(); } res(); };
+      ws.onmessage = (e) => { try { this.onMsg(JSON.parse(e.data)); } catch (err) { /* 忽略坏消息 */ } };
+      ws.onerror = () => { if (!done) { done = true; clearTimeout(to); rej(new Error('连不上服务器')); } };
+      ws.onclose = () => {
+        if (!done) { done = true; clearTimeout(to); rej(new Error('连不上服务器')); return; }
+        if (this.closing || this.ws !== ws) return;
+        this.ws = null; this.setStatus('connecting');
+        const retry = () => { if (this.closing) return; this.openWS(true).catch(() => setTimeout(retry, 3000)); };
+        setTimeout(retry, 1500);
+      };
+    });
   }
   setStatus(s) { this.status = s; this.onStatus && this.onStatus(s); }
   close() {
     try { this.send({ type: 'leave' }); } catch (e) { /* 忽略 */ }
-    if (this.ch) this.ch.close(); if (this.chan) this.client.removeChannel(this.chan);
+    this.closing = true; if (this.ch) this.ch.close(); if (this.ws) { try { this.ws.close(); } catch (e) { /* 忽略 */ } }
     for (const p of this.peers.values()) p.dispose(); this.peers.clear();
   }
   send(m) {
     m.id = this.id;
     if (this.kind === 'local') this.ch.postMessage(m);
-    else this.chan.send({ type: 'broadcast', event: 'm', payload: m });
+    else if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(m));
   }
   skinInfo() {
     const g = this.game; let png = null; try { const j = JSON.parse(localStorage.getItem('rockets_skin_v1') || '{}'); png = j.png && j.png.length < 24000 ? j.png : null; } catch (e) { /* 忽略 */ }

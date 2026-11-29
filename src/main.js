@@ -331,7 +331,7 @@ class Game {
     let saved = {}; try { saved = JSON.parse(localStorage.getItem('rockets_mp') || '{}'); } catch (e) { /* 忽略 */ }
     $('mp-name').value = saved.name || ('玩家' + Math.floor(Math.random() * 900 + 100));
     $('mp-room').value = saved.room || ''; $('mp-mode').value = saved.mode || 'coop'; $('mp-kind').value = saved.kind || 'online';
-    $('mp-url').value = saved.url || ''; $('mp-key').value = saved.key || ''; $('mp-msg').textContent = '';
+    $('mp-url').value = saved.url && !/supabase/.test(saved.url) ? saved.url : ''; $('mp-key').value = saved.key || ''; $('mp-msg').textContent = '';
     $('menu').classList.add('hidden'); $('mp').classList.remove('hidden');
   }
   async joinRoom() {

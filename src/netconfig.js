@@ -1,5 +1,4 @@
-// 在线联机服务器 (Supabase Realtime, 项目 rockets-spacegame-live)。
-// 这里只放“公开”的 URL 和 anon key (它们本来就是给浏览器用的,不是密码)。
-// 这个项目里没有任何数据表,只用来转发实时消息。
-export const SUPABASE_URL = 'https://jqikeopmrhdpsfzgsvhg.supabase.co';
-export const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpxaWtlb3BtcmhkcHNmemdzdmhnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU4NTI5OTYsImV4cCI6MjExMTQyODk5Nn0.syPEt3Xov57HFtUMniQQ25ZXNN8JuQPxu_5GyGocvo0';
+// 在线联机: 浏览器通过 WebSocket 连到"中转服务器" (server/relay.mjs)。
+// 默认连"打开游戏的这个网址"本身 (把游戏和中转放在同一台服务器上最省事);
+// 也可以在构建时设置 VITE_RELAY_URL,或在联机面板 "高级" 里手填。
+export const RELAY_URL = () => (import.meta.env && import.meta.env.VITE_RELAY_URL) || location.origin;
