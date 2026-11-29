@@ -11,7 +11,7 @@ const DEFS = [
   { key: 'cobble', name: '圆石', tiles: ['cobble'], hardness: 1.5 },
   { key: 'sand', name: '沙子', tiles: ['sand'], hardness: 0.5 },
   { key: 'log', name: '原木', tiles: ['log_top', 'log_side', 'log_top'], hardness: 1.2 },
-  { key: 'leaves', name: '树叶', tiles: ['leaves'], hardness: 0.2, opaque: false, drop: null },
+  { key: 'leaves', name: '树叶', tiles: ['leaves'], hardness: 0.2, opaque: false },
   { key: 'planks', name: '木板', tiles: ['planks'], hardness: 1.0 },
   { key: 'table', name: '工作台', tiles: ['table_top', 'table_side', 'planks'], hardness: 1.2 },
   { key: 'furnace', name: '熔炉', tiles: ['furnace_top', 'furnace_front', 'furnace_top'], hardness: 1.5 },
