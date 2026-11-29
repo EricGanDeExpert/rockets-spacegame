@@ -316,9 +316,13 @@ export class Space {
   mapClick(e) {
     if (this.game.mode !== 'space') return;
     const r = this.mini.getBoundingClientRect();
-    const mx = (e.clientX - r.left) * (this.mini.width / r.width), my = (e.clientY - r.top) * (this.mini.height / r.height);
-    if (mx < 90 && my < 22) { this.zoom = this.zoom === 'full' ? 'inner' : this.zoom === 'inner' ? null : 'full'; return; }
-    let best = null, bd = 18;
+    const mx = (e.clientX - r.left) * (220 / r.width), my = (e.clientY - r.top) * (220 / r.height);
+    if (Math.hypot(mx - 202, my - 17) < 11) { this.game.toggleMap(true); return; }          // 右上角: 隐藏地图
+    if (my < 30) {                                                                           // 顶部: 切换 内圈 / 全景
+      if (mx >= 10 && mx < 56) { this.zoom = 'inner'; return; }
+      if (mx >= 58 && mx < 104) { this.zoom = 'full'; return; }
+    }
+    let best = null, bd = 16;
     for (const b of Object.values(BODIES)) {
       const [px, py] = this.toMap(this.bodyPos(b));
       const d = Math.hypot(px - mx, py - my);
@@ -482,7 +486,7 @@ export class Space {
       if (key !== L.key) { L.key = key; L.sp.material.map = labelTexture((locked ? '🔒 ' : '') + b.name + (key.endsWith('d') ? ' ✔' : ''), isT ? '#7dff7d' : locked ? '#9aa4b8' : '#ffffff'); L.sp.material.needsUpdate = true; }
       L.sp.position.set(g.position.x, b.R * 1.55 + 1.5 + d * 0.012, g.position.z);
       const s = Math.max(5, d * 0.1); L.sp.scale.set(s * 2, s * 0.5, 1);
-      L.sp.material.opacity = d < b.R * 2.5 ? 0 : isT ? 1 : d > 1000 ? 0 : d > 600 ? 0.35 : 0.8;
+      L.sp.material.opacity = d < b.R * 2.5 ? 0 : isT ? 1 : d > 450 ? 0 : 0.8;
     }
     const tb = this.target && BODIES[this.target];
     this.reticle.visible = !!tb;
@@ -520,37 +524,75 @@ export class Space {
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
   }
 
-  // ---------- 小地图 ----------
+  // ---------- 小地图 (按屏幕像素密度绘制,保持清晰) ----------
   drawMap(playerBody) {
-    const c = this.mctx, W = 220;
+    const c = this.mctx, W = 220, dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
+    if (this.mini.width !== Math.round(W * dpr)) { this.mini.width = this.mini.height = Math.round(W * dpr); }
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.updateRange(playerBody);
-    const sc = 100 / this.mapRange;
+    const sc = 100 / this.mapRange, T = performance.now() / 1000, far = this.mapRange > 1000, inSpace = this.game.mode === 'space';
+    const rr = (x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
     c.clearRect(0, 0, W, W);
-    c.fillStyle = 'rgba(5,10,30,0.72)'; c.fillRect(0, 0, W, W);
-    c.strokeStyle = '#fff6'; c.strokeRect(0.5, 0.5, W - 1, W - 1);
-    c.strokeStyle = 'rgba(120,150,220,.35)';
-    for (const b of Object.values(BODIES)) if (!b.parent) { c.beginPath(); c.arc(110, 110, b.r * sc, 0, 6.2832); c.stroke(); }
-    c.fillStyle = '#ffd34a'; c.beginPath(); c.arc(110, 110, 5, 0, 6.2832); c.fill();
-    c.font = '12px sans-serif'; c.textAlign = 'center';
+    c.save(); rr(0, 0, W, W, 16); c.clip();
+    const bg = c.createRadialGradient(110, 110, 10, 110, 110, 160); bg.addColorStop(0, '#0f1c40'); bg.addColorStop(1, '#050a1c');
+    c.fillStyle = bg; c.fillRect(0, 0, W, W);
+    // 星点
+    c.fillStyle = 'rgba(200,220,255,.35)'; for (let i = 0; i < 40; i++) { const x = (i * 53.7) % W, y = (i * 91.3 + 17) % W; c.fillRect(x, y, 1, 1); }
+    // 轨道
+    c.lineWidth = 1;
+    for (const b of Object.values(BODIES)) if (!b.parent) { c.strokeStyle = 'rgba(140,175,245,.2)'; c.beginPath(); c.arc(110, 110, b.r * sc, 0, 6.2832); c.stroke(); }
+    // 太阳
+    const sg = c.createRadialGradient(110, 110, 0, 110, 110, 22); sg.addColorStop(0, 'rgba(255,220,120,.9)'); sg.addColorStop(0.35, 'rgba(255,160,50,.35)'); sg.addColorStop(1, 'rgba(255,120,20,0)');
+    c.fillStyle = sg; c.beginPath(); c.arc(110, 110, 22, 0, 6.2832); c.fill();
+    c.fillStyle = '#ffe9a8'; c.beginPath(); c.arc(110, 110, 4.5, 0, 6.2832); c.fill();
+    // 星球
+    c.font = '600 11px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+    const pos = {};
     for (const b of Object.values(BODIES)) {
-      const [x, y] = this.toMap(this.bodyPos(b));
-      const locked = b.planet && !this.game.isUnlocked(b.id), done = this.game.stats.keys && this.game.stats.keys[b.id];
-      c.globalAlpha = locked || !b.planet ? 0.45 : 1;
-      c.fillStyle = `rgb(${b.color})`; c.beginPath(); c.arc(x, y, b.parent ? 2.5 : 4.5, 0, 6.2832); c.fill();
-      if (!(b.parent && this.mapRange > 1000)) { c.fillStyle = '#fff'; c.fillText((locked ? '🔒' : '') + b.name + (done ? '✔' : ''), x, y - 8); }
+      const [x, y] = this.toMap(this.bodyPos(b)); pos[b.id] = [x, y];
+      const locked = b.planet && !this.game.isUnlocked(b.id), done = this.game.stats.keys && this.game.stats.keys[b.id], dim = locked || !b.planet;
+      const r = b.parent ? 2.6 : 4.4 + Math.min(2, b.R / 10), col = b.color;
+      c.globalAlpha = dim ? 0.5 : 1;
+      const g = c.createRadialGradient(x, y, 0, x, y, r * 3.2); g.addColorStop(0, `rgba(${col},.55)`); g.addColorStop(1, `rgba(${col},0)`);
+      c.fillStyle = g; c.beginPath(); c.arc(x, y, r * 3.2, 0, 6.2832); c.fill();
+      const pg = c.createRadialGradient(x - r * 0.35, y - r * 0.35, 0, x, y, r); pg.addColorStop(0, `rgb(${Math.min(255, col[0] + 70)},${Math.min(255, col[1] + 70)},${Math.min(255, col[2] + 70)})`); pg.addColorStop(1, `rgb(${col})`);
+      c.fillStyle = pg; c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill();
+      if (b.id === 'saturn') { c.strokeStyle = 'rgba(235,215,160,.8)'; c.lineWidth = 1; c.beginPath(); c.ellipse(x, y, r * 1.9, r * 0.6, -0.35, 0, 6.2832); c.stroke(); }
+      if (!b.parent || this.target === b.id) {
+        const ly = y - r - 5; c.lineWidth = 3; c.strokeStyle = 'rgba(4,8,22,.92)'; c.strokeText(b.name, x, ly); c.fillStyle = dim ? '#8fa0c4' : '#f2f6ff'; c.fillText(b.name, x, ly);
+      }
+      if (done) { c.fillStyle = '#67e8a0'; c.beginPath(); c.arc(x + r + 2.5, y - r - 1, 3, 0, 6.2832); c.fill(); c.strokeStyle = '#04201a'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + r + 1.2, y - r - 1); c.lineTo(x + r + 2.3, y - r + 0.2); c.lineTo(x + r + 4, y - r - 2.2); c.stroke(); }
+      if (locked) { const lx = x + r + 2, ly2 = y + r + 1; c.fillStyle = '#9fb0d4'; rr(lx - 2.6, ly2 - 1, 5.2, 4.2, 1); c.fill(); c.strokeStyle = '#9fb0d4'; c.lineWidth = 1; c.beginPath(); c.arc(lx, ly2 - 1, 1.6, Math.PI, 0); c.stroke(); }
       c.globalAlpha = 1;
-      if (this.target === b.id) { c.strokeStyle = '#6fe06f'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 9, 0, 6.2832); c.stroke(); c.lineWidth = 1; }
     }
-    c.fillStyle = '#9bd'; c.textAlign = 'left'; c.fillText('🔍 ' + (this.mapRange > 1000 ? '全景' : '内圈') + (this.game.mode === 'space' ? ' (点这里切换)' : ''), 6, 15); c.textAlign = 'center';
+    // 目标: 虚线航线 + 脉动圈
     const sh = this.ship;
-    if (sh && this.game.mode === 'space') {
-      const [x, y] = this.toMap({ x: sh.pos.x, z: sh.pos.y });
-      c.save(); c.translate(x, y); c.rotate(sh.heading); c.fillStyle = '#ff5a3a';
-      c.beginPath(); c.moveTo(7, 0); c.lineTo(-5, 4); c.lineTo(-5, -4); c.closePath(); c.fill(); c.restore();
-      if (this.target) { const [tx, ty] = this.toMap(this.bodyPos(BODIES[this.target])); c.strokeStyle = '#6fe06f88'; c.setLineDash([4, 3]); c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke(); c.setLineDash([]); }
-    } else if (playerBody) {
-      const [x, y] = this.toMap(this.bodyPos(BODIES[playerBody]));
-      c.strokeStyle = '#ff5a3a'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 8, 0, 6.2832); c.stroke(); c.lineWidth = 1;
+    if (this.target && pos[this.target]) {
+      const [tx, ty] = pos[this.target], pulse = 9 + Math.sin(T * 4) * 1.2;
+      c.strokeStyle = '#67e8a0'; c.lineWidth = 1.6; c.beginPath(); c.arc(tx, ty, pulse, 0, 6.2832); c.stroke();
+      if (sh && inSpace) { const [x, y] = this.toMap({ x: sh.pos.x, z: sh.pos.y }); c.strokeStyle = 'rgba(103,232,160,.55)'; c.setLineDash([4, 4]); c.lineDashOffset = -T * 8; c.beginPath(); c.moveTo(x, y); c.lineTo(tx, ty); c.stroke(); c.setLineDash([]); }
     }
+    // 飞船 / 当前所在星球
+    if (sh && inSpace) {
+      const [x, y] = this.toMap({ x: sh.pos.x, z: sh.pos.y });
+      const g = c.createRadialGradient(x, y, 0, x, y, 12); g.addColorStop(0, 'rgba(255,110,70,.55)'); g.addColorStop(1, 'rgba(255,110,70,0)'); c.fillStyle = g; c.beginPath(); c.arc(x, y, 12, 0, 6.2832); c.fill();
+      c.save(); c.translate(x, y); c.rotate(sh.heading); c.fillStyle = '#fff'; c.strokeStyle = '#ff5a3a'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(7, 0); c.lineTo(-4.5, 4.5); c.lineTo(-2, 0); c.lineTo(-4.5, -4.5); c.closePath(); c.fill(); c.stroke(); c.restore();
+    } else if (playerBody && BODIES[playerBody]) {
+      const [x, y] = pos[playerBody]; c.strokeStyle = '#ff7a4a'; c.lineWidth = 1.8; c.beginPath(); c.arc(x, y, 8 + Math.sin(T * 3) * 1, 0, 6.2832); c.stroke();
+    }
+    // 顶栏: 内圈 / 全景 + 收起按钮
+    c.textAlign = 'center'; c.font = '600 11px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'; c.lineWidth = 1;
+    for (const [lab, x0, on] of [['内圈', 10, !far], ['全景', 58, far]]) {
+      rr(x0, 8, 46, 19, 9.5); c.fillStyle = on ? 'rgba(95,210,255,.22)' : 'rgba(255,255,255,.06)'; c.fill(); c.strokeStyle = on ? 'rgba(95,210,255,.7)' : 'rgba(255,255,255,.16)'; c.stroke();
+      c.fillStyle = on ? '#d8f3ff' : '#9fb0d4'; c.fillText(lab, x0 + 23, 21);
+    }
+    if (inSpace) {
+      c.fillStyle = 'rgba(255,255,255,.08)'; c.beginPath(); c.arc(202, 17, 9.5, 0, 6.2832); c.fill(); c.strokeStyle = 'rgba(255,255,255,.2)'; c.stroke();
+      c.strokeStyle = '#c8d4f0'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(198.5, 13.5); c.lineTo(205.5, 20.5); c.moveTo(205.5, 13.5); c.lineTo(198.5, 20.5); c.stroke();
+      if (!this.target) { c.fillStyle = 'rgba(190,205,240,.75)'; c.font = '11px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif'; c.fillText('点击星球设为目标', 110, 210); }
+    }
+    c.restore();
+    c.strokeStyle = 'rgba(255,255,255,.16)'; c.lineWidth = 1; rr(0.5, 0.5, W - 1, W - 1, 16); c.stroke();
   }
 }

@@ -232,6 +232,8 @@ class Game {
     let lastHover = null;
     document.addEventListener('mouseover', (e) => { const b = e.target.closest('button'); if (b && b !== lastHover) { lastHover = b; sfx.hover(); } else if (!b) lastHover = null; });
     $('p-quality').onclick = () => this.cycleQuality();
+    $('map-show').onclick = () => this.toggleMap(false);
+    try { if (localStorage.getItem('rockets_hidemap') === '1') $('hud').classList.add('nomap'); } catch (e) { /* 忽略 */ }
     $('p-music').onclick = () => { const on = sfx.toggleMusic(); $('p-music').textContent = '🎵 音乐: ' + (on ? '开' : '关'); };
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.save(); });
     $('p-resume').addEventListener('mousedown', (e) => { e.preventDefault(); this.resumeFromPause(e.button); });
@@ -266,6 +268,7 @@ class Game {
         if (this.mode === 'play' && this.noLock) { this.mode = 'pause'; this.mouse.left = this.mouse.right = false; $('pause').classList.remove('hidden'); return; }
         if (['space', 'ascent', 'descent'].includes(this.mode)) { e.preventDefault(); if (this.menuOpen) this.resumeFromPause(0); else this.openPauseMenu(); return; }
       }
+      if (e.code === 'KeyN' && (this.mode === 'space' || this.mode === 'play')) { this.toggleMap(); return; }
       if (this.mode === 'space') { this.spaceKey(e); return; }
       if (this.mode !== 'play') return;
       if (e.code === 'KeyE') { e.preventDefault(); this.openUI('inventory'); return; }
@@ -702,22 +705,31 @@ class Game {
   }
   updateSpaceHUD() {
     const sp = this.space, sh = sp.ship; if (!sh) return;
-    const info = sp.info();
-    if (this.demo) { const tb = info.tb; $('space-hud').innerHTML = `${S.speed}: ${sh.vel.length().toFixed(1)} &nbsp; ${sp.warp > 1 ? '⏩×' + sp.warp : ''}<br>` + (tb ? `${S.target}: ${tb.name} &nbsp;${S.dist}: ${Math.max(0, info.dist).toFixed(0)}` : ''); return; }
-    const meter = (v, max, col) => `<span class="meter"><i style="width:${Math.max(0, Math.min(1, v / max)) * 100}%;background:${col}"></i></span>`;
-    let h = `${S.speed}: ${sh.vel.length().toFixed(1)} ${sp.warp > 1 ? `&nbsp;⏩×${sp.warp}` : ''}<br>
-      ${S.fuel}${meter(sh.fuel, sh.capacity, '#ff9a1f')} ${sh.fuel.toFixed(0)}<br>
-      ${S.oxygen}${meter(sh.oxy, sh.oxyMax, '#4ab0ff')} ${sh.oxy.toFixed(0)}s<br>
-      ${S.heat}${meter(sh.heat, 100, sh.heat > 60 ? '#ff3a2a' : '#ffb03a')}<br>`;
-    if (info.tb) h += `${S.target}: ${info.tb.name} &nbsp;${S.dist}: ${Math.max(0, info.dist).toFixed(0)} &nbsp;${S.eta}: ${info.eta.toFixed(0)}s<br>`;
-    else h += `${S.target}: ${S.none} (点击右上角地图)<br>`;
-    h += `${sp.ap ? '🛰 ' + S.autopilot : S.manual}<br>`;
-    if (info.tb && !sp.ap && !sp.canLand) h += `<div class="warn" style="color:#ffd34a">按 T 自动航行去${info.tb.name} (或按住 W 手动加速)</div>`;
-    if (sp.burn) h += `<div class="warn">⚠ ${S.burn}</div>`;
-    if (sp.canLand) h += `<div class="warn" style="color:#7dff7d">${S.land} — ${sp.canLand.name}</div>`;
-    if (sh.fuel <= 0) h += `<div class="warn">${S.noFuel} — R</div>`;
-    h += `<div class="keys">${S.keys} &nbsp; H 手册</div>`;
+    const info = sp.info(), tb = info.tb;
+    const clock = (sec) => { sec = Math.max(0, Math.round(sec)); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); };
+    const bar = (label, v, max, cls, txt) => `<div class="sh-bar ${cls}"><div class="sh-bl"><span>${label}</span><b>${txt}</b></div><div class="sh-track"><i style="width:${Math.max(0, Math.min(1, v / max)) * 100}%"></i></div></div>`;
+    const warp = sp.warp > 1 ? `<span class="sh-warp">×${sp.warp}</span>` : '';
+    const speed = `<div class="sh-speed"><span class="sh-l">${S.speed}</span><b>${sh.vel.length().toFixed(1)}</b>${warp}</div>`;
+    const dist = tb ? Math.max(0, info.dist) : 0;
+    const tcard = tb
+      ? `<div class="sh-target"><div><span class="sh-l">${S.target}</span><b>${tb.name}</b></div><div class="sh-tr"><span>${S.dist} <b>${dist.toFixed(0)}</b></span><span>${S.eta} <b>${info.eta < 90 ? info.eta.toFixed(0) + ' 秒' : clock(info.eta)}</b></span></div></div>`
+      : `<div class="sh-target none"><span class="sh-l">${S.target}</span><b>${S.none}</b><small>点击地图上的星球来选择</small></div>`;
+    if (this.demo) { $('space-hud').innerHTML = speed + tcard; return; }
+    let h = speed + bar(S.fuel, sh.fuel, sh.capacity, 'fuel', sh.fuel.toFixed(0)) + bar(S.oxygen, sh.oxy, sh.oxyMax, 'oxy', clock(sh.oxy)) + bar(S.heat, sh.heat, 100, sh.heat > 60 ? 'heat hot' : 'heat', Math.round(sh.heat) + '%');
+    h += tcard + `<div class="sh-mode ${sp.ap ? 'auto' : ''}"><i></i>${sp.ap ? S.autopilot : S.manual}</div>`;
+    if (info.tb && !sp.ap && !sp.canLand) h += `<div class="sh-pill tip">按 <kbd>T</kbd> 自动飞往${info.tb.name} · 或按住 <kbd>W</kbd> 加速</div>`;
+    if (sp.burn) h += `<div class="sh-pill bad">⚠ ${S.burn}</div>`;
+    if (sp.canLand) h += `<div class="sh-pill good">${S.land} ${sp.canLand.name}</div>`;
+    if (sh.fuel <= 0) h += `<div class="sh-pill bad">${S.noFuel} · 按 <kbd>R</kbd> 回到检查点</div>`;
+    const K = (k, t) => `<span><kbd>${k}</kbd>${t}</span>`;
+    h += `<div class="keys">${K('W', '加速')}${K('S', '减速')}${K('A D', '转向')}${K('X', '刹车')}${K('T', '自动航行')}${K('L', '降落')}${K('Tab', '视角')}${K('[ ]', '时间')}${K('N', '地图')}${K('H', '手册')}</div>`;
     $('space-hud').innerHTML = h;
+  }
+  // 小地图显示 / 隐藏 (N 键)
+  toggleMap(force) {
+    const hide = force !== undefined ? force : !$('hud').classList.contains('nomap');
+    $('hud').classList.toggle('nomap', hide);
+    try { localStorage.setItem('rockets_hidemap', hide ? '1' : '0'); } catch (e) { /* 忽略 */ }
   }
 
   // ---------- 自动演示: 火箭自己飞 ----------
@@ -1029,7 +1041,7 @@ class Game {
     this._uiT += dt; if (this._uiT > 0.1) { this._uiT = 0; this.ui.tick(); }
     this._saveT += dt; if (this._saveT > 30) { this._saveT = 0; this.save(); }
     sfx.rocket(0);
-    this._mapT += dt; if (this._mapT > 0.25 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
+    this._mapT += dt; if (this._mapT > 0.1 && !$('hud').classList.contains('hidden')) { this._mapT = 0; this.space.drawMap(this.planetId); }
     this.worldRenderer.update(this.player.pos.x, this.player.pos.z, 2);
     this.player.applyCamera(this.third);
     if (this.mode === 'play') this.cameraFeel(dt);

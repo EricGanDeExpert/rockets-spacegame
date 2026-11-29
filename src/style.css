@@ -341,3 +341,45 @@ button.big.sm2 { min-width: 0; font-size: 15px; padding: 10px 22px; }
 #cr-controls select { background: rgba(0, 0, 0, .35); color: #fff; border: 1px solid var(--line2); border-radius: 8px; padding: 4px 8px; }
 #fatal .fbox { background: rgba(255, 255, 255, .04); border: 1px solid var(--line); border-radius: 20px; padding: 28px; }
 #errbox { border-radius: 10px; }
+
+/* ==========================================================
+   太空 HUD / 小地图 重做
+   ========================================================== */
+#minimap { width: 220px; height: 220px; border-radius: 16px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); image-rendering: auto; transition: opacity .25s, transform .25s; }
+#hud.nomap #minimap { opacity: 0; transform: scale(.92) translateY(-8px); pointer-events: none !important; }
+#hud.nomap #info { top: 12px; }
+#map-show { position: absolute; right: 12px; top: 12px; display: none; pointer-events: auto; font: inherit; font-size: 13px; font-weight: 600; letter-spacing: .08em; color: var(--ink); cursor: pointer;
+  background: var(--glass); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 999px; padding: 7px 16px 7px 28px; }
+#map-show::before { content: ''; position: absolute; left: 11px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; border: 1.5px solid var(--cyan); box-shadow: 0 0 0 3px rgba(95, 210, 255, .18); }
+#map-show:hover { background: rgba(60, 80, 130, .6); }
+#hud.nomap #map-show { display: block; }
+#hud.cinema #map-show, #hud.demo #map-show { display: none !important; }
+
+#space-hud { width: 292px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 14px; font-size: 14px; line-height: 1.3; min-width: 0; }
+.sh-l { font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--dim); }
+.sh-speed { display: flex; align-items: baseline; gap: 10px; }
+.sh-speed b { font-size: 40px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1; background: linear-gradient(180deg, #fff, #bcd3ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sh-warp { margin-left: auto; font-size: 12px; font-weight: 700; color: #12202e; background: var(--cyan); border-radius: 99px; padding: 2px 9px; }
+.sh-bar { display: block; }
+.sh-bl { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 5px; }
+.sh-bl span { font-size: 12px; color: var(--dim); letter-spacing: .08em; } .sh-bl b { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-track { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.sh-track i { display: block; height: 100%; border-radius: 99px; transition: width .2s linear; }
+.sh-bar.fuel i { background: linear-gradient(90deg, #ff7a2a, #ffd36a); box-shadow: 0 0 10px rgba(255, 150, 50, .6); }
+.sh-bar.oxy i { background: linear-gradient(90deg, #3a9dff, #7fdcff); box-shadow: 0 0 10px rgba(80, 180, 255, .6); }
+.sh-bar.heat i { background: linear-gradient(90deg, #ffb347, #ffd98a); } .sh-bar.heat.hot i { background: linear-gradient(90deg, #ff4a3a, #ff9a5a); box-shadow: 0 0 12px rgba(255, 70, 50, .7); } .sh-bar.heat.hot b { color: #ff8a7a; }
+.sh-target { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .08); }
+.sh-target > div:first-child { display: flex; flex-direction: column; gap: 2px; } .sh-target b { font-size: 20px; font-weight: 700; }
+.sh-tr { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; color: var(--dim); } .sh-tr b { font-size: 15px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sh-target.none { flex-direction: column; align-items: flex-start; gap: 2px; } .sh-target.none b { font-size: 16px; color: var(--dim); } .sh-target.none small { font-size: 12px; color: var(--dim); opacity: .8; }
+.sh-mode { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--dim); }
+.sh-mode i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); } .sh-mode.auto { color: var(--cyan); } .sh-mode.auto i { background: var(--cyan); box-shadow: 0 0 0 3px rgba(95, 210, 255, .25); animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(95, 210, 255, 0); } }
+.sh-pill { font-size: 13px; padding: 8px 12px; border-radius: 12px; line-height: 1.4; border: 1px solid transparent; }
+.sh-pill.tip { background: rgba(255, 179, 71, .12); border-color: rgba(255, 179, 71, .35); color: #ffe2b0; }
+.sh-pill.good { background: rgba(103, 232, 160, .14); border-color: rgba(103, 232, 160, .45); color: #b8ffd8; font-weight: 600; }
+.sh-pill.bad { background: rgba(255, 90, 80, .16); border-color: rgba(255, 90, 80, .5); color: #ffb0a8; font-weight: 600; animation: blink .8s infinite alternate; }
+kbd { display: inline-block; min-width: 22px; padding: 1px 6px; margin: 0 2px; font: 600 11px var(--font); text-align: center; color: #e8f0ff; background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .22); border-bottom-width: 2px; border-radius: 6px; }
+#space-hud .keys { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; max-width: 94vw; padding: 8px 18px; font-size: 12px; color: var(--dim); opacity: 1; white-space: normal; }
+#space-hud .keys span { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+@media (max-width: 760px) { #space-hud { width: 240px; } .sh-speed b { font-size: 32px; } }
