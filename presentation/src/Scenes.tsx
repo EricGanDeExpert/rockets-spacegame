@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Sequence, interpolate, useCurrentFrame, useVideoConfig, Easing } from 'remotion';
 import { C, Card, Counter, FONT, Fade, Footage, H1, Lower, P, Rocket, Stars, Still, Tag, useIn } from './ui';
 
-const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => <AbsoluteFill style={{ alignItems: 'flex-start', justifyContent: 'center', paddingTop: 34, ...style }}>{children}</AbsoluteFill>;
+const Center: React.FC<{ children: React.ReactNode; style?: React.CSSProperties }> = ({ children, style }) => <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'flex-start', paddingTop: 34, ...style }}>{children}</AbsoluteFill>;
 const Bg: React.FC<{ children: React.ReactNode; dur: number; speed?: number }> = ({ children, dur, speed }) => <Fade dur={dur}><Stars speed={speed} />{children}</Fade>;
 // 按时间切换的字幕条
 const Lowers: React.FC<{ items: { at: number; title: string; sub?: string; step?: string }[] }> = ({ items }) => {
@@ -39,7 +39,7 @@ export const Pitch: React.FC<{ dur: number }> = ({ dur }) => (
       <Card icon="🪐" title="8 different worlds" text="Moon, Mars, Venus, Jupiter, Saturn, Uranus, Neptune — each with its own look and danger." delay={66} />
     </div>
     <div style={{ position: 'absolute', left: 0, right: 0, bottom: 70, display: 'flex', justifyContent: 'center', gap: 160 }}>
-      <Counter to={8} label="worlds to explore" delay={120} /><Counter to={5000} suffix="+" label="lines of game code" delay={135} /><Counter to={4} label="people per room, live" delay={150} />
+      <Counter to={8} label="worlds to explore" delay={120} /><Counter to={5000} suffix="+" label="lines of game code" delay={135} /><Counter to={4} suffix="+" label="players per room, live" delay={150} />
     </div>
   </Bg>
 );

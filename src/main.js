@@ -115,6 +115,7 @@ class Game {
     this.hand = new Hand(this);
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
+    try { const rm = new URLSearchParams(location.search).get('room'); if (rm) setTimeout(() => { this.openMp(); $('mp-room').value = rm.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8); $('mp-kind').value = 'online'; }, 120); } catch (e) { /* 忽略 */ }
     try { const au = sessionStorage.getItem('rockets_autostart'); if (au && au.startsWith('slot:')) { sessionStorage.removeItem('rockets_autostart'); this.slot = +au.slice(5) || 1; setTimeout(() => this.start(false), 60); } } catch (e) { /* 忽略 */ }
   }
 
@@ -240,6 +241,10 @@ class Game {
     $('mp-rand').onclick = () => { $('mp-room').value = Array.from({ length: 4 }, () => 'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random() * 23)]).join(''); };
     $('chatbox').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.closeChat(true); } else if (e.key === 'Escape') { e.preventDefault(); this.closeChat(false); } });
     $('p-pvp').onclick = () => { if (this.net) { this.net.pvp = !this.net.pvp; this.net.hello(false); this.updateMpBadge(); } };
+    $('p-invite').onclick = () => {
+      if (!this.net) return; const u = `${location.origin}/?room=${this.net.room}`;
+      try { navigator.clipboard.writeText(u); this.toast('邀请链接已复制: ' + u, 4000); } catch (e) { this.toast(u, 8000); }
+    };
     $('btn-help').onclick = () => this.openHelp('basic');
     $('help-btn').onclick = () => this.openHelp(this.helpTopicFor());
     $('help-x').onclick = () => this.closeHelp();
@@ -450,7 +455,7 @@ class Game {
     if (b.textContent !== txt) b.textContent = txt; b.classList.remove('hidden');
     const list = [`<b>${this.net.name}</b> (你) — ${PLANETS[this.planetId].name}`, ...[...this.net.peers.values()].map((p) => `${p.name} — ${PLANETS[p.planet] ? PLANETS[p.planet].name : ''}${p.pvp ? ' ⚔' : ''}`)].join('<br>');
     if (this._plist !== list) { this._plist = list; $('p-players').innerHTML = '房间成员:<br>' + list; }
-    $('p-pvp').classList.remove('hidden'); $('p-pvp').textContent = this.net.pvp ? '⚔ 对战: 开 (点这里关闭)' : '🤝 合作: 对战已关 (点这里开启对战)';
+    $('p-invite').classList.remove('hidden'); $('p-pvp').classList.remove('hidden'); $('p-pvp').textContent = this.net.pvp ? '⚔ 对战: 开 (点这里关闭)' : '🤝 合作: 对战已关 (点这里开启对战)';
   }
 
   // ---------- 驾驶舱第一人称 ----------

@@ -72,8 +72,8 @@ for b in range(nbars):
     if sec >= 2:
         add(L, t0, bass(mtof(root - 12), BAR * 0.98), gain=0.55 * g)
         for q in range(4):
-            if sec in (2, 3, 5) or q % 2 == 0: add(L, t0 + q * BEAT, kick(), gain=0.5 * g)
-        for q in range(8): add(L, t0 + q * BEAT / 2 + (BEAT / 4 if False else 0), hat(q % 4 == 3), gain=0.3 * g * (0.6 if q % 2 else 1))
+            if sec in (2, 3, 5) or q % 2 == 0: add(L, t0 + q * BEAT, kick(), gain=0.38 * g)
+        for q in range(8): add(L, t0 + q * BEAT / 2 + (BEAT / 4 if False else 0), hat(q % 4 == 3), gain=0.1 * g * (0.5 if q % 2 else 1))
         if sec in (3, 5):
             add(L, t0 + BEAT, snare(), gain=0.35); add(L, t0 + 3 * BEAT, snare(), gain=0.35)
     if sec in (3, 5, 6):
